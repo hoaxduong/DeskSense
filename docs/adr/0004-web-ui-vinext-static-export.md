@@ -1,6 +1,6 @@
 # 4. Web UI: vinext (static export) + FastAPI trên hub
 
-- Trạng thái: Accepted · Ngày: 2026-12-06
+- Trạng thái: Accepted · Ngày: 2026-12-06 · Mở rộng bởi [ADR 0006](0006-pi-as-center-esp32-sensor-only.md) (dashboard là kênh hiển thị lời nhắc chính)
 
 ## Bối cảnh
 Cần giao diện web trong LAN để xem trạng thái realtime (presence, CO₂/PM₂.₅/lux), lịch sử

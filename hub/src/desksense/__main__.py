@@ -3,8 +3,8 @@
 Wiring (TODO, see README checklist):
     camera -> vision.PresenceDetector -> presence state machine --+
     MQTT telemetry (ESP32) -> sensors.EnvAggregator --------------+-> engine.evaluate
-    engine.evaluate -> arbiter -> notifier (MQTT -> robot)
-    robot button (MQTT) -> UserResponse -> storage + arbiter
+    engine.evaluate -> arbiter -> notifier (SSE -> web dashboard)
+    dashboard POST /api/reminders/{id}/response -> UserResponse -> storage + arbiter
 """
 
 from __future__ import annotations

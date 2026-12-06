@@ -1,6 +1,6 @@
 # 5. ESP32 ngoài LAN: MQTT over WebSocket (WSS) qua Named Cloudflare Tunnel
 
-- Trạng thái: Accepted · Ngày: 2026-12-06 · Bổ sung cho [ADR 0003](0003-mqtt-between-esp32-and-hub.md)
+- Trạng thái: Accepted · Ngày: 2026-12-06 · Bổ sung cho [ADR 0003](0003-mqtt-between-esp32-and-hub.md) · Điều chỉnh bởi [ADR 0006](0006-pi-as-center-esp32-sensor-only.md) (bỏ topic reminder/response)
 
 ## Bối cảnh
 ESP32 có thể nằm ở mạng khác với Pi (không chung Wi-Fi). Pi không có IP public / không muốn mở port router.
@@ -23,7 +23,7 @@ Hub   ──mqtt://localhost:1883 (không đổi)
 - Firmware dùng **ESP-MQTT** (ESP-IDF, gọi được từ Arduino-ESP32), cấu hình bằng URI:
   `mqtt://desksense-hub.local:1883` (cùng LAN) hoặc `wss://mqtt.<domain>:443/` (khác mạng). PubSubClient không hỗ trợ WebSocket → không dùng.
 - Bảo mật lớp ứng dụng giữ nguyên/bắt buộc: user/password riêng từng thiết bị + **ACL** (broker giờ reachable từ Internet).
-- Độ bền kết nối: MQTT keepalive ngắn (~30 s), tự reconnect với exponential backoff + jitter, QoS 1 cho reminder/response,
+- Độ bền kết nối: MQTT keepalive ngắn (~30 s), tự reconnect với exponential backoff + jitter, QoS 1 cho `status`/`cmd`,
   buffer telemetry cục bộ khi mất kết nối. Kết nối WebSocket dài có thể bị ngắt khi Cloudflare bảo trì — coi là bình thường.
 
 ## Hệ quả

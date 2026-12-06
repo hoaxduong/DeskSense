@@ -1,5 +1,8 @@
 # MQTT contract (v1)
 
+MQTT chỉ dùng giữa **ESP32 sensor node ↔ hub**. Lời nhắc và phản hồi **không** đi qua MQTT — chúng đi qua
+HTTP/SSE của hub tới Web dashboard ([ADR 0006](adr/0006-pi-as-center-esp32-sensor-only.md)).
+
 Prefix: `desksense/v1/{device_id}/…` · Payload: JSON UTF-8 · Thời gian: ISO-8601 UTC.
 Mọi payload có trường `"schema": 1`.
 
@@ -13,25 +16,24 @@ Mọi payload có trường `"schema": 1`.
 
 Topic và payload giống hệt nhau trên mọi transport. Keepalive 30 s; client tự reconnect (backoff + jitter).
 
+## Topics
+
 | Topic | Hướng | QoS | Retain | Mô tả |
 |---|---|---|---|---|
-| `…/telemetry` | ESP32 → hub | 0 | no | Số đo môi trường |
-| `…/status` | ESP32 → hub | 1 | yes | `online`/`offline` (LWT) + fw version |
-| `…/reminder` | hub → ESP32 | 1 | no | Lời nhắc cần hiển thị |
-| `…/reminder/clear` | hub → ESP32 | 1 | no | Thu hồi lời nhắc (user rời bàn…) |
-| `…/response` | ESP32 → hub | 1 | no | Lựa chọn của user |
-| `…/presence` | hub (nội bộ) | 0 | yes | Trạng thái hiện tại, phục vụ debug/dashboard |
+| `…/telemetry` | ESP32 → hub | 0 | no | Số đo môi trường (đã làm mượt) |
+| `…/status` | ESP32 → hub | 1 | yes | `online`/`offline` (LWT), fw version, trạng thái từng cảm biến |
+| `…/cmd` | hub → ESP32 | 1 | no | *(Tùy chọn)* `calibrate_co2`, `reboot`, `set_interval` |
 
 ## Ví dụ
 
 ```json
-// telemetry
+// telemetry — null nếu cảm biến lỗi/đang warm-up
 {"schema":1,"ts":"2026-12-06T09:00:00Z","co2_ppm":1180,"pm25_ugm3":12.4,"lux":240,"temp_c":27.1,"rh":61}
 
-// reminder
-{"schema":1,"id":"9f1c…","kind":"ventilate","priority":2,
- "reason":"CO₂ đang ở 1180 ppm (ngưỡng 1000).","actions":["done","snooze","dismiss"],"ttl_s":600}
+// status (retained; LWT gửi {"schema":1,"state":"offline"})
+{"schema":1,"state":"online","fw":"0.1.0","uptime_s":3600,"rssi":-61,
+ "sensors":{"scd41":"ok","pms5003":"warming_up","bh1750":"ok"}}
 
-// response
-{"schema":1,"reminder_id":"9f1c…","action":"snooze","ts":"2026-12-06T09:01:12Z"}
+// cmd
+{"schema":1,"id":"c1","op":"calibrate_co2","args":{"target_ppm":420}}
 ```

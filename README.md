@@ -1,17 +1,19 @@
 # DeskSense
 
-Robot để bàn đưa ra **lời nhắc theo ngữ cảnh**. Camera xử lý **cục bộ** để nhận biết bạn đang
-ngồi, đứng, đã rời bàn hay **không đủ dữ liệu**. Kết hợp với CO₂, PM₂.₅ và ánh sáng, robot gợi ý
-nghỉ vận động, uống nước, bật đèn, thông gió hoặc bật máy lọc khi phù hợp. Mỗi lời nhắc kèm
-**lý do** và ba lựa chọn: **Đã làm / Nhắc sau / Bỏ qua**.
+Hệ thống để bàn đưa ra **lời nhắc theo ngữ cảnh**. Camera xử lý **cục bộ** trên Raspberry Pi để nhận biết
+bạn đang ngồi, đứng, đã rời bàn hay **không đủ dữ liệu**. Kết hợp với CO₂, PM₂.₅ và ánh sáng do ESP32 thu thập,
+hệ thống gợi ý nghỉ vận động, uống nước, bật đèn, thông gió hoặc bật máy lọc khi phù hợp. Mỗi lời nhắc hiển thị
+trên **Web dashboard** kèm **lý do** và ba lựa chọn: **Đã làm / Nhắc sau / Bỏ qua**.
+
+**Pi là trung tâm** (giữ mọi trạng thái), **ESP32 chỉ thu thập dữ liệu** — xem [ADR 0006](docs/adr/0006-pi-as-center-esp32-sensor-only.md).
 
 ## Kiến trúc tóm tắt
 
 | Thành phần | Phần cứng | Vai trò |
 |---|---|---|
-| `hub/` | Raspberry Pi 4 + webcam | Vision cục bộ, rules engine, MQTT broker, lưu trữ |
-| `firmware/` | ESP32 + cảm biến + robot UI | Đọc CO₂/PM₂.₅/lux, hiển thị lời nhắc, nhận phản hồi 3 nút |
-| `web/` | Trình duyệt (LAN) | Dashboard realtime, lịch sử, cài đặt — vinext static export, hub phục vụ ([ADR 0004](docs/adr/0004-web-ui-vinext-static-export.md)) |
+| `hub/` | Raspberry Pi 4 + webcam | **Trung tâm**: vision cục bộ, rules engine + arbiter, trạng thái lời nhắc, MQTT broker, API/SSE, lưu trữ |
+| `firmware/` | ESP32 + cảm biến | **Chỉ thu thập**: đọc CO₂/PM₂.₅/lux, làm mượt, publish MQTT |
+| `web/` | Trình duyệt (LAN) | **Kênh hiển thị lời nhắc** + 3 lựa chọn, trạng thái realtime, lịch sử, cài đặt — vinext static export, hub phục vụ ([ADR 0004](docs/adr/0004-web-ui-vinext-static-export.md)) |
 | `deploy/` | — | Mosquitto, systemd unit |
 | `docs/` | — | [Kiến trúc](docs/architecture.md), [MQTT contract](docs/mqtt-topics.md), [Phần cứng](docs/hardware.md), [ADR](docs/adr/) |
 
@@ -27,11 +29,11 @@ DeskSense/
 │   │   ├── engine/rules.py   # Context -> gợi ý kèm lý do (đã có + test)
 │   │   ├── vision/           # camera + pose -> presence (TODO)
 │   │   ├── sensors/          # MQTT ingest + làm mượt (TODO)
-│   │   ├── notifier/         # publish lời nhắc tới robot (TODO)
+│   │   ├── notifier/         # đẩy lời nhắc/trạng thái tới dashboard qua SSE (TODO)
 │   │   ├── api/              # FastAPI: /api/*, SSE, phục vụ web tĩnh (TODO)
 │   │   └── storage/          # SQLite: sự kiện, phản hồi (TODO)
 │   └── tests/
-├── firmware/                 # PlatformIO, Arduino-ESP32
+├── firmware/                 # PlatformIO, Arduino-ESP32 — sensor node
 ├── web/                      # vinext (static export) — dashboard (TODO)
 ├── deploy/                   # docker-compose (Mosquitto), systemd
 ├── docs/                     # kiến trúc, MQTT contract, phần cứng, ADR
@@ -78,7 +80,7 @@ make fw-build      # build firmware ESP32
 - [x] PlatformIO skeleton cho ESP32
 - [x] CI GitHub Actions (hub: lint/type/test; firmware: build)
 - [x] `.editorconfig`, `.gitignore`, pre-commit config, Makefile
-- [x] ADR 0001–0005 (ADR, vision cục bộ, MQTT, Web UI, MQTT từ xa qua tunnel)
+- [x] ADR 0001–0006 (ADR, vision cục bộ, MQTT, Web UI, MQTT từ xa qua tunnel, Pi trung tâm / ESP32 chỉ thu thập)
 - [ ] Chọn LICENSE
 - [ ] Bật branch protection cho `main`, yêu cầu CI xanh trước khi merge
 - [ ] Commit `hub/uv.lock`; thêm Dependabot/Renovate cho pip + GitHub Actions
@@ -86,11 +88,11 @@ make fw-build      # build firmware ESP32
 
 ### 1. Phần cứng & BOM
 - [ ] Chốt BOM ([docs/hardware.md](docs/hardware.md)) → ADR: SCD41 vs khác, PMS5003 vs SPS30, BH1750 vs VEML7700
-- [ ] Chốt dạng robot: màn hình (TFT/OLED), 3 nút vật lý, buzzer, servo/LED biểu cảm (tùy chọn)
+- [ ] Chọn nơi hiển thị dashboard: màn hình cảm ứng gắn Pi (kiosk) hay chỉ dùng PC/điện thoại
 - [ ] Sơ đồ nối dây (Fritzing/KiCad), kiểm tra mức điện áp 3.3 V/5 V (PMS5003 cần 5 V, logic 3.3 V)
 - [ ] Thiết kế nguồn: adapter riêng cho Pi, tách nguồn cho ESP32 + quạt PMS
 - [ ] Vị trí đặt cảm biến: PM₂.₅ có luồng khí, xa quạt tản nhiệt Pi; cảm biến lux không bị che
-- [ ] Vỏ robot (in 3D), có lỗ thông khí cho cảm biến, che/tắt camera vật lý
+- [ ] Vỏ sensor node (in 3D) có lỗ thông khí, tách nhiệt ESP32 khỏi cảm biến; giá đỡ webcam có nắp che vật lý
 - [ ] Đặt webcam: góc nhìn thân trên, thử với nhiều điều kiện ánh sáng
 
 ### 2. Firmware ESP32
@@ -100,11 +102,11 @@ make fw-build      # build firmware ESP32
 - [ ] Wi-Fi: provisioning (không hard-code), reconnect với backoff
 - [ ] MQTT bằng **ESP-MQTT** (không dùng PubSubClient): auth, LWT `status=offline`, publish telemetry theo [contract](docs/mqtt-topics.md)
 - [ ] Transport cấu hình bằng URI: `mqtt://` (LAN) hoặc `wss://mqtt.<domain>` (từ xa, [ADR 0005](docs/adr/0005-remote-esp32-mqtt-over-wss-named-tunnel.md)); verify TLS bằng certificate bundle
-- [ ] Keepalive ~30 s, reconnect exponential backoff + jitter, buffer telemetry khi mất kết nối, QoS 1 cho reminder/response
+- [ ] Keepalive ~30 s, reconnect exponential backoff + jitter, buffer telemetry khi mất kết nối
 - [ ] Đo độ trễ & tỉ lệ rớt kết nối qua tunnel so với LAN
-- [ ] Robot UI state machine: Idle → Hiển thị lời nhắc (lý do + 3 lựa chọn) → Xác nhận → Idle; hết TTL tự ẩn
-- [ ] Debounce nút, phản hồi âm thanh/hình ảnh nhẹ nhàng, chế độ im lặng
-- [ ] Hoạt động offline: vẫn hiển thị số đo cục bộ khi mất kết nối hub
+- [ ] Publish `status` (retained): fw version, uptime, RSSI, trạng thái từng cảm biến (`ok`/`warming_up`/`error`)
+- [ ] (Tùy chọn) Xử lý topic `cmd`: hiệu chuẩn CO₂, reboot, đổi chu kỳ đo — idempotent, có `id`
+- [ ] LED trạng thái: báo lỗi Wi-Fi/MQTT/cảm biến (không phải UI lời nhắc)
 - [ ] Watchdog, log qua Serial với mức độ, báo fw version
 - [ ] OTA update (ArduinoOTA hoặc HTTPS OTA có ký/kiểm tra)
 - [ ] Unit test logic thuần (parse, smoothing) với `pio test -e native`
@@ -138,9 +140,10 @@ make fw-build      # build firmware ESP32
 - [x] Rules thuần cho 5 loại gợi ý, mỗi gợi ý có lý do; không nhắc khi `away`/`unknown`/dữ liệu cũ
 - [x] Xử lý xung đột: PM₂.₅ cao ⇒ gợi ý máy lọc thay vì mở cửa thông gió
 - [ ] `EnvAggregator`: gộp telemetry, phát hiện dữ liệu cũ/cảm biến offline
-- [ ] Arbiter (có trạng thái): tối đa 1 lời nhắc đang hiển thị, cooldown theo loại, giới hạn số lần/giờ
+- [ ] Arbiter (có trạng thái, chỉ sống trên Pi): tối đa 1 lời nhắc đang hoạt động, cooldown theo loại, giới hạn số lần/giờ
+- [ ] Lưu lời nhắc đang hoạt động vào SQLite → khôi phục sau khi hub restart; nhiều tab dashboard thấy cùng một trạng thái
 - [ ] Xử lý phản hồi: **Đã làm** ⇒ reset bộ đếm liên quan; **Nhắc sau** ⇒ nhắc lại sau N phút; **Bỏ qua** ⇒ cooldown dài
-- [ ] Thu hồi lời nhắc khi ngữ cảnh đổi (user rời bàn, CO₂ đã giảm)
+- [ ] Thu hồi lời nhắc khi ngữ cảnh đổi (user rời bàn, CO₂ đã giảm) → phát sự kiện SSE `reminder.cleared`
 - [ ] Quiet hours / lịch làm việc / chế độ “tập trung” (Do Not Disturb)
 - [ ] Hysteresis cho ngưỡng môi trường (vd. bật ở 1000 ppm, chỉ hết khi < 900) để tránh nhắc lặp
 - [ ] Ngưỡng cấu hình được theo người dùng/phòng (file YAML/TOML), có validate
@@ -158,7 +161,8 @@ make fw-build      # build firmware ESP32
 **Backend (FastAPI trong hub)**
 - [ ] Module `hub/src/desksense/api/`: app FastAPI chạy chung event loop với hub (uvicorn)
 - [ ] Endpoint: `GET /api/state`, `GET /api/telemetry?range=`, `GET /api/reminders`, `POST /api/reminders/{id}/response`, `GET/PUT /api/settings`, `GET /api/devices`
-- [ ] SSE `/api/events`: presence, telemetry, reminder mới/thu hồi; heartbeat + client tự reconnect
+- [ ] SSE `/api/events`: presence, telemetry, `reminder.created` / `reminder.cleared`; heartbeat, `Last-Event-ID` để không mất sự kiện khi reconnect
+- [ ] `POST /api/reminders/{id}/response` idempotent (bấm trùng / nhiều tab chỉ ghi nhận 1 lần, lần sau trả 409)
 - [ ] Phục vụ `web/dist/client/` tại `/` (fallback 404 page, cache header cho assets có hash)
 - [ ] Auth: 1 tài khoản, mật khẩu băm (argon2), session cookie `HttpOnly`/`SameSite`, CSRF cho POST/PUT, rate-limit login
 - [ ] Sinh OpenAPI schema → TypeScript types cho `web/` (vd. `openapi-typescript`), kiểm tra lệch contract trên CI
@@ -167,13 +171,15 @@ make fw-build      # build firmware ESP32
 - [ ] Khởi tạo `web/` (pnpm, TypeScript strict, ESLint, Prettier), `next.config` với `output: "export"`
 - [ ] Layout + điều hướng; responsive (điện thoại cũng xem được)
 - [ ] Dashboard: presence hiện tại, thời gian ngồi, thẻ CO₂/PM₂.₅/lux theo mức màu, biểu đồ 24 h (uPlot/Chart.js)
-- [ ] Lời nhắc đang hiển thị: lý do + 3 nút **Đã làm / Nhắc sau / Bỏ qua** (đồng bộ với robot)
+- [ ] **Lời nhắc (tính năng chính)**: banner/modal nổi bật với lý do + 3 nút **Đã làm / Nhắc sau / Bỏ qua**; tự ẩn khi bị thu hồi
+- [ ] Âm báo nhẹ (tắt được) + Notification API của trình duyệt khi tab không được focus
+- [ ] Chế độ kiosk: trang toàn màn hình cho màn hình gắn Pi (chữ lớn, cảm ứng), Chromium `--kiosk` tự khởi động
 - [ ] Lịch sử: danh sách lời nhắc + phản hồi, thống kê tỉ lệ theo loại
 - [ ] Cài đặt: ngưỡng, quiet hours, chế độ tập trung, tạm dừng camera — validate phía client và server
 - [ ] Thiết bị: ESP32 online/offline, fw version, camera, nhiệt độ CPU Pi
 - [ ] Trạng thái mất kết nối SSE / dữ liệu cũ hiển thị rõ ràng
 - [ ] Accessibility cơ bản (tương phản, focus, không chỉ dựa vào màu) và i18n vi/en
-- [ ] (Tùy chọn) PWA: cài lên màn hình chính, thông báo trình duyệt
+- [ ] (Tùy chọn) PWA + Web Push để nhận lời nhắc trên điện thoại khi không mở dashboard
 
 **Build & deploy**
 - [ ] CI `web.yml`: lint, typecheck, build, upload artifact `dist/client`
@@ -184,7 +190,7 @@ make fw-build      # build firmware ESP32
 - [x] Unit test rules engine
 - [ ] Test arbiter với thời gian giả lập (inject clock, không `sleep`)
 - [ ] Replay test: ghi lại chuỗi telemetry + presence (không ảnh) → chạy lại engine, so kết quả
-- [ ] Contract test cho payload MQTT (JSON Schema dùng chung hub ↔ firmware)
+- [ ] Contract test cho payload MQTT `telemetry`/`status` (JSON Schema dùng chung hub ↔ firmware)
 - [ ] Integration test với Mosquitto trong Docker trên CI
 - [ ] API test (FastAPI TestClient) + E2E web cơ bản (Playwright) với hub chạy dữ liệu giả
 - [ ] Simulator ESP32 (script Python publish telemetry giả) để phát triển hub không cần phần cứng
@@ -204,7 +210,7 @@ make fw-build      # build firmware ESP32
 ### 10. Vận hành & phát hành
 - [ ] Versioning SemVer + CHANGELOG, tag release cho hub và firmware
 - [ ] Build artifact firmware (`.bin`) trên CI khi tag
-- [ ] Health check: hub phát hiện ESP32 offline / camera lỗi và báo trên robot
+- [ ] Health check: hub phát hiện ESP32 offline / cảm biến lỗi / camera lỗi và hiển thị trên dashboard
 - [ ] Backup cấu hình + DB; quy trình khôi phục Pi từ thẻ SD mới
 - [ ] Hướng dẫn lắp đặt end-to-end cho người dùng (docs/setup.md)
 

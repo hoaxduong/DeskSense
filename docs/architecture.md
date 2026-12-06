@@ -1,32 +1,40 @@
 # Kiến trúc DeskSense
 
+Pi là trung tâm (nguồn sự thật duy nhất), ESP32 chỉ thu thập dữ liệu, lời nhắc hiển thị trên Web dashboard
+([ADR 0006](adr/0006-pi-as-center-esp32-sensor-only.md)).
+
 ```
-┌──────────────── Raspberry Pi 4 (hub) ─────────────────┐        ┌──────── ESP32 (node + robot) ────────┐
-│                                                       │        │                                      │
-│  Webcam ─► vision (pose, local only) ─► Presence FSM  │        │  SCD4x (CO₂) ─┐                       │
-│                                          │            │        │  PMS5003 (PM₂.₅) ─┼─► smoothing ─► MQTT │
-│  MQTT ◄── telemetry ◄─────────────────────┼────────────┼────────┤  BH1750 (lux) ─┘                      │
-│   │                                      ▼            │        │                                      │
-│   └─► EnvAggregator ─► rules.evaluate ─► Arbiter ─────┼──MQTT─►│  Robot UI: lý do + 3 nút             │
-│                                          ▲            │        │  [Đã làm] [Nhắc sau] [Bỏ qua]        │
-│  SQLite (events, responses) ◄────────────┴────────────┼◄─MQTT──┤                                      │
-│  Mosquitto broker                                     │        └──────────────────────────────────────┘
-└───────────────────────────────────────────────────────┘
+┌──────── ESP32 (sensor node) ────────┐         ┌──────────────────────── Raspberry Pi 4 (hub) ────────────────────────┐
+│  SCD41 (CO₂, T, RH) ─┐              │         │                                                                      │
+│  PMS5003 (PM₂.₅) ────┼─► validate ──┼──MQTT──►│  Mosquitto ─► EnvAggregator ─┐                                       │
+│  BH1750 (lux) ───────┘   + smooth   │ telemetry│                              ├─► rules.evaluate ─► Arbiter ─┐         │
+│                                     │ status  │  Webcam ─► vision ─► Presence FSM                            │         │
+│  (không UI, không nhận lời nhắc)    │◄─cmd────│                                                              ▼         │
+└─────────────────────────────────────┘ (tùy chọn)│  SQLite (events, reminders, responses) ◄──── FastAPI: /api/* + SSE    │
+                                                │                                                │   + web tĩnh         │
+                                                └────────────────────────────────────────────────┼──────────────────────┘
+                                                                                                 ▼
+                                                     ┌────────── Web dashboard (trình duyệt / PWA / kiosk) ──────────┐
+                                                     │ Presence · CO₂ · PM₂.₅ · lux · biểu đồ · thiết bị              │
+                                                     │ Lời nhắc: lý do + [Đã làm] [Nhắc sau] [Bỏ qua]  ──POST──► hub  │
+                                                     └────────────────────────────────────────────────────────────────┘
 ```
 
 ## Luồng dữ liệu
-1. **Vision** (Pi): lấy frame từ webcam ở FPS thấp (1–2 fps), chạy pose estimation cục bộ,
-   phân loại `sitting | standing | away | unknown`. Frame **không bao giờ** được lưu hoặc gửi ra ngoài.
-2. **Presence FSM**: làm mượt (hysteresis/debounce) để tránh nhấp nháy trạng thái, tính `seated_minutes`.
-3. **Sensors** (ESP32): đọc, kiểm tra hợp lệ, làm mượt, publish telemetry mỗi 30 s.
-4. **Rules engine** (`hub/src/desksense/engine/rules.py`): thuần, không I/O → danh sách gợi ý kèm lý do.
-5. **Arbiter**: chọn tối đa 1 lời nhắc, áp dụng cooldown / snooze / quiet hours / chống spam.
-6. **Robot**: hiển thị lý do + 3 lựa chọn, gửi phản hồi về hub → lưu và điều chỉnh lần sau.
-7. **Web UI**: FastAPI trong hub phục vụ frontend tĩnh (vinext static export) + `/api/*` + SSE realtime;
-   phản hồi lời nhắc từ web và từ robot đi chung một luồng. Xem [ADR 0004](adr/0004-web-ui-vinext-static-export.md).
+1. **Sensors** (ESP32): đọc, kiểm tra hợp lệ, làm mượt, publish `telemetry` mỗi 30 s và `status` (LWT).
+2. **EnvAggregator** (Pi): gộp telemetry, phát hiện dữ liệu cũ / node offline.
+3. **Vision** (Pi): frame từ webcam ở 1–2 fps, pose estimation cục bộ, phân loại
+   `sitting | standing | away | unknown`. Frame **không bao giờ** được lưu hoặc gửi ra ngoài.
+4. **Presence FSM**: làm mượt (hysteresis/debounce), tính `seated_minutes`.
+5. **Rules engine** (`hub/src/desksense/engine/rules.py`): thuần, không I/O → danh sách gợi ý kèm lý do.
+6. **Arbiter**: giữ trạng thái lời nhắc (tối đa 1 đang hoạt động), cooldown / snooze / quiet hours, thu hồi khi ngữ cảnh đổi.
+7. **API + SSE** (FastAPI trong hub): đẩy presence, môi trường, lời nhắc mới/thu hồi tới dashboard; nhận phản hồi
+   qua `POST /api/reminders/{id}/response` → arbiter + storage. Xem [ADR 0004](adr/0004-web-ui-vinext-static-export.md).
+8. **Dashboard**: hiển thị trạng thái + lời nhắc với 3 lựa chọn; âm báo / thông báo trình duyệt / kiosk.
 
 ## Nguyên tắc
+- **Pi là nguồn sự thật duy nhất**: mọi trạng thái nằm ở hub; ESP32 và trình duyệt chỉ là client.
 - **Privacy by design**: xử lý ảnh cục bộ, chỉ phát ra nhãn trạng thái.
 - **Không đoán khi thiếu dữ liệu**: `unknown` / dữ liệu cảm biến cũ ⇒ không nhắc.
-- **Lõi thuần + adapter I/O** (hexagonal): domain/engine không phụ thuộc MQTT/OpenCV ⇒ test dễ, replay được.
-- **Hợp đồng giao tiếp có version**: xem [mqtt-topics.md](mqtt-topics.md).
+- **Lõi thuần + adapter I/O** (hexagonal): domain/engine không phụ thuộc MQTT/OpenCV/FastAPI ⇒ test dễ, replay được.
+- **Hợp đồng giao tiếp có version**: MQTT [mqtt-topics.md](mqtt-topics.md), HTTP qua OpenAPI.

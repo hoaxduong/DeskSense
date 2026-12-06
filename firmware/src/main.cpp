@@ -1,8 +1,9 @@
-// DeskSense ESP32 node — skeleton.
-// Responsibilities (see README checklist "Firmware"):
-//   1. Read CO2 / PM2.5 / lux, validate, publish telemetry over MQTT.
-//   2. Receive reminders from the hub, show reason + 3 actions on the robot.
-//   3. Publish the user's choice (done / snooze / dismiss).
+// DeskSense ESP32 sensor node — skeleton.
+// Responsibilities (see README checklist "Firmware", ADR 0006):
+//   1. Read CO2 / PM2.5 / lux, validate, smooth.
+//   2. Publish telemetry + status (LWT) over MQTT.
+//   3. (Optional) handle hub commands: calibrate, reboot, set interval.
+// No UI, no reminders: the Pi hub owns all state.
 // Keep loop() non-blocking: use millis()-based scheduling, never long delay().
 
 #include <Arduino.h>
@@ -16,7 +17,7 @@ uint32_t lastSampleMs = 0;
 void setup() {
     Serial.begin(115200);
     Serial.printf("DeskSense node %s fw %s booting\n", DS_DEVICE_ID, DS_FW_VERSION);
-    // TODO: init I2C/UART sensors, Wi-Fi, MQTT (LWT = offline), buttons, display.
+    // TODO: init I2C/UART sensors, Wi-Fi, MQTT (LWT = offline), status LED.
 }
 
 void loop() {
@@ -25,5 +26,5 @@ void loop() {
         lastSampleMs = now;
         // TODO: sample sensors, smooth, publish telemetry.
     }
-    // TODO: mqtt loop, button debounce, UI state machine.
+    // TODO: publish status periodically, handle cmd topic, update status LED.
 }

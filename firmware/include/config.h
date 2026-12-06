@@ -18,8 +18,5 @@
 #define DS_PIN_PM_RX 16
 #define DS_PIN_PM_TX 17
 
-// Robot buttons: Done / Snooze / Dismiss
-#define DS_PIN_BTN_DONE 32
-#define DS_PIN_BTN_SNOOZE 33
-#define DS_PIN_BTN_DISMISS 25
-#define DS_PIN_BUZZER 26
+// Status LED (Wi-Fi / MQTT / sensor fault indication only)
+#define DS_PIN_STATUS_LED 2

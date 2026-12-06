@@ -1,6 +1,7 @@
 """Core domain types. Pure stdlib: no I/O, no third-party deps.
 
-These types are the contract between vision, sensors, the rules engine and the robot.
+These types are the contract between vision, sensors, the rules engine and the web dashboard.
+The hub is the single source of truth (ADR 0006).
 Keep them stable; version the MQTT payloads (docs/mqtt-topics.md) when they change.
 """
 
@@ -67,7 +68,7 @@ class Context:
 @dataclass(frozen=True, slots=True)
 class Reminder:
     kind: ReminderKind
-    reason: str  # human-readable "why", shown on the robot
+    reason: str  # human-readable "why", shown on the dashboard
     priority: Priority
     created_at: datetime
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
