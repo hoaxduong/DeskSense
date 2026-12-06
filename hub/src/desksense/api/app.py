@@ -25,21 +25,36 @@ from desksense.api.schemas import (
     telemetry_point,
 )
 from desksense.config import Settings
+from desksense.db.store import Store
 from desksense.engine.arbiter import ReminderNotActiveError
 from desksense.sensors.mqtt_ingest import MqttIngest
-from desksense.service import Hub
+from desksense.service import Hub, Retention
 
 log = logging.getLogger(__name__)
 
 SSE_HEARTBEAT_S = 15.0
 
 
+def build_hub(settings: Settings) -> Hub:
+    """Production wiring: database (migrated on open) + retention from settings."""
+    store = Store.open(settings.db_path) if settings.db_path is not None else None
+    return Hub(
+        store=store,
+        retention=Retention(
+            telemetry=timedelta(days=settings.telemetry_retention_days),
+            reminders=timedelta(days=settings.reminder_retention_days),
+            presence_restore=timedelta(seconds=settings.presence_restore_seconds),
+        ),
+    )
+
+
 def create_app(settings: Settings | None = None, hub: Hub | None = None) -> FastAPI:
     settings = settings or Settings()
-    hub = hub or Hub()
+    hub = hub or build_hub(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        hub.restore()
         ingest: MqttIngest | None = None
         if settings.mqtt_enabled:
             ingest = MqttIngest(settings, asyncio.get_running_loop(), hub.on_mqtt)
@@ -53,6 +68,8 @@ def create_app(settings: Settings | None = None, hub: Hub | None = None) -> Fast
                 await ticker
             if ingest:
                 ingest.stop()
+            if hub.store:
+                hub.store.close()
 
     app = FastAPI(
         title="DeskSense hub API",

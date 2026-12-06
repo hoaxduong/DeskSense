@@ -2,6 +2,8 @@
 
 Owns presence, environment, the arbiter and fan-out of change events to SSE subscribers.
 All mutation happens on the asyncio event loop (MQTT messages are marshalled onto it).
+Persistence (optional `Store`) is write-through: memory is authoritative while running,
+the database makes it survive restarts (`restore()`).
 """
 
 from __future__ import annotations
@@ -10,19 +12,41 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Any, Literal
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Literal
 
 from desksense.domain.models import Context, Presence, ReminderKind, UserResponse
 from desksense.engine.arbiter import Arbiter, ReminderRecord
 from desksense.engine.rules import Thresholds, evaluate
 from desksense.sensors.aggregator import EnvAggregator, TelemetrySample
 
+if TYPE_CHECKING:
+    from desksense.db.store import Store
+
 log = logging.getLogger(__name__)
 
 AT_DESK = (Presence.SITTING, Presence.STANDING)
 
 Clock = Callable[[], datetime]
+
+HEARTBEAT = timedelta(minutes=1)
+PRUNE_EVERY = timedelta(hours=1)
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() if dt else None
+
+
+def _dt(value: Any) -> datetime | None:
+    return datetime.fromisoformat(value) if isinstance(value, str) else None
+
+
+@dataclass(frozen=True, slots=True)
+class Retention:
+    telemetry: timedelta = timedelta(days=30)
+    reminders: timedelta = timedelta(days=365)
+    # Restart shorter than this (deploy, crash) restores presence instead of UNKNOWN.
+    presence_restore: timedelta = timedelta(minutes=5)
 
 
 def utcnow() -> datetime:
@@ -41,8 +65,12 @@ class Hub:
         thresholds: Thresholds | None = None,
         arbiter: Arbiter | None = None,
         clock: Clock = utcnow,
+        store: Store | None = None,
+        retention: Retention | None = None,
     ) -> None:
         self.clock = clock
+        self.store = store
+        self.retention = retention or Retention()
         self.thresholds = thresholds or Thresholds()
         self.arbiter = arbiter or Arbiter()
         self.env = EnvAggregator(max_age=self.thresholds.env_max_age)
@@ -56,6 +84,8 @@ class Hub:
         self.last_hydrate_at: datetime | None = None
 
         self._subscribers: set[asyncio.Queue[HubEvent]] = set()
+        self._last_heartbeat: datetime | None = None
+        self._last_prune: datetime | None = None
 
     # ---- derived values -------------------------------------------------
     def seated_minutes(self, now: datetime) -> float:
@@ -95,6 +125,10 @@ class Hub:
             self.seated_since = self.seated_since or now
         else:
             self.seated_since = None  # standing up / leaving counts as a break
+        if self.store:
+            store = self.store
+            self._db(lambda: store.log_presence(presence, source, now))
+        self._save_hub_state(now)
         self.tick()
         self._publish(HubEvent("state"))
 
@@ -102,11 +136,17 @@ class Hub:
         now = self.clock()
         if kind == "telemetry":
             sample = self.env.ingest_telemetry(device_id, payload, now)
+            if self.store:
+                store, device = self.store, self.env.devices[device_id]
+                self._db(lambda: store.add_telemetry(sample, device))
             self._publish(HubEvent("telemetry", sample))
             self.tick()
             self._publish(HubEvent("state"))
         elif kind == "status":
-            self.env.ingest_status(device_id, payload, now)
+            device = self.env.ingest_status(device_id, payload, now)
+            if self.store:
+                store = self.store
+                self._db(lambda: store.upsert_device(device))
             self._publish(HubEvent("state"))
 
     def respond(self, reminder_id: str, action: UserResponse) -> ReminderRecord:
@@ -117,6 +157,11 @@ class Hub:
                 self.last_hydrate_at = now
             elif record.reminder.kind is ReminderKind.MOVE and self.presence is Presence.SITTING:
                 self.seated_since = now
+        self._save_reminders()
+        if self.store:
+            store, snapshot = self.store, self.arbiter.snapshot()
+            self._db(lambda: store.set_state("arbiter", snapshot, now))
+        self._save_hub_state(now)
         self.tick()
         self._publish(HubEvent("state"))
         return record
@@ -125,6 +170,7 @@ class Hub:
         """Re-evaluate rules; returns True if the active reminder changed."""
         now = self.clock()
         changed = self.arbiter.update(now, evaluate(self.context(now), self.thresholds))
+        self._save_reminders()
         if changed:
             active = self.arbiter.active
             log.info("Active reminder: %s", active.reminder.kind if active else None)
@@ -136,6 +182,86 @@ class Hub:
             await asyncio.sleep(interval_s)
             self.tick()
             self._publish(HubEvent("state"))
+            self.housekeeping()
+
+    # ---- persistence -------------------------------------------------------
+    def restore(self) -> None:
+        """Reload state saved by a previous run. Call once, before serving."""
+        if self.store is None:
+            return
+        store, now = self.store, self.clock()
+        cleared = store.clear_active_reminders(now)
+        self.arbiter.restore(
+            store.recent_reminders(self.arbiter.policy.history_size), store.get_state("arbiter")
+        )
+        self.env.restore(store.telemetry_since(now - self.env.retention), store.devices())
+
+        saved = store.get_state("hub") or {}
+        self.last_hydrate_at = _dt(saved.get("last_hydrate_at"))
+        alive_at = _dt(saved.get("alive_at"))
+        restored = alive_at is not None and now - alive_at <= self.retention.presence_restore
+        if restored:
+            self.presence = Presence(saved.get("presence", Presence.UNKNOWN))
+            self.presence_source = str(saved.get("presence_source", "manual"))
+            self.presence_since = _dt(saved.get("presence_since")) or now
+            self.at_desk_since = _dt(saved.get("at_desk_since"))
+            self.seated_since = _dt(saved.get("seated_since"))
+        log.info(
+            "Restored %d samples, %d reminders (%d cleared), presence %s",
+            len(self.env.samples),
+            len(self.arbiter.history),
+            cleared,
+            self.presence if restored else "not restored (hub was down too long)",
+        )
+        self._save_hub_state(now)
+
+    def housekeeping(self) -> None:
+        """Heartbeat (for presence restore) and retention pruning; called from run()."""
+        now = self.clock()
+        if self._last_heartbeat is None or now - self._last_heartbeat >= HEARTBEAT:
+            self._save_hub_state(now)
+        if self.store and (self._last_prune is None or now - self._last_prune >= PRUNE_EVERY):
+            self._last_prune = now
+            store = self.store
+
+            def prune() -> None:
+                result = store.prune(
+                    telemetry_before=now - self.retention.telemetry,
+                    reminders_before=now - self.retention.reminders,
+                )
+                log.info("Pruned old rows: %s", result)
+
+            self._db(prune)
+
+    def _save_reminders(self) -> None:
+        changes = self.arbiter.drain_changes()
+        if self.store and changes:
+            store = self.store
+            self._db(lambda: store.save_reminders(changes))
+
+    def _save_hub_state(self, now: datetime) -> None:
+        if self.store is None:
+            return
+        self._last_heartbeat = now
+        store = self.store
+        value = {
+            "presence": self.presence.value,
+            "presence_source": self.presence_source,
+            "presence_since": _iso(self.presence_since),
+            "at_desk_since": _iso(self.at_desk_since),
+            "seated_since": _iso(self.seated_since),
+            "last_hydrate_at": _iso(self.last_hydrate_at),
+            "alive_at": _iso(now),
+        }
+        self._db(lambda: store.set_state("hub", value, now))
+
+    @staticmethod
+    def _db(action: Callable[[], object]) -> None:
+        """A failing write (disk full, SD card error) must not take the hub down."""
+        try:
+            action()
+        except Exception:
+            log.exception("Database write failed; continuing in memory")
 
     # ---- fan-out ---------------------------------------------------------
     def subscribe(self) -> asyncio.Queue[HubEvent]:

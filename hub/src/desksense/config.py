@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     http_port: int = 8000
     web_dir: Path | None = None  # built dashboard (web/dist/client); None = API only
 
+    # SQLite database (WAL). None = in-memory only (tests, OpenAPI dump).
+    # On the Pi: /var/lib/desksense/desksense.db (systemd StateDirectory).
+    db_path: Path | None = Path("var/desksense.db")
+    telemetry_retention_days: int = 30
+    reminder_retention_days: int = 365
+    # After a restart shorter than this (deploy, crash), presence is restored instead of UNKNOWN.
+    presence_restore_seconds: int = 300
+
     tick_seconds: float = 10.0
     log_level: str = "INFO"
     timezone: str = "Asia/Ho_Chi_Minh"

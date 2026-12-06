@@ -29,7 +29,7 @@ Pi là trung tâm (nguồn sự thật duy nhất), ESP32 chỉ thu thập dữ 
 5. **Rules engine** (`hub/src/desksense/engine/rules.py`): thuần, không I/O → danh sách gợi ý kèm lý do.
 6. **Arbiter**: giữ trạng thái lời nhắc (tối đa 1 đang hoạt động), cooldown / snooze / quiet hours, thu hồi khi ngữ cảnh đổi.
 7. **API + SSE** (FastAPI trong hub): đẩy presence, môi trường, lời nhắc mới/thu hồi tới dashboard; nhận phản hồi
-   qua `POST /api/reminders/{id}/response` → arbiter + storage. Xem [ADR 0004](adr/0004-web-ui-vinext-static-export.md).
+   qua `POST /api/reminders/{id}/response` → arbiter + SQLite ([ADR 0007](adr/0007-sqlite-alembic-persistence.md), [database.md](database.md)). Xem [ADR 0004](adr/0004-web-ui-vinext-static-export.md).
 8. **Dashboard**: hiển thị trạng thái + lời nhắc với 3 lựa chọn; âm báo / thông báo trình duyệt / kiosk.
 
 ## Nguyên tắc

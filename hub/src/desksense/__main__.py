@@ -34,6 +34,8 @@ def main() -> None:
         port=settings.http_port,
         log_level=settings.log_level.lower(),
         access_log=False,
+        # Open SSE streams never end on their own: don't let them block a restart
+        timeout_graceful_shutdown=3,
     )
 
 

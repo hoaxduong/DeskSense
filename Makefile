@@ -1,5 +1,5 @@
 .PHONY: help hub-sync hub-lint hub-test hub-run fw-build fw-upload fw-monitor broker-up broker-down \
-	web-install web-dev web-build api-types deploy-pi
+	web-install web-dev web-build api-types deploy-pi db-upgrade db-status db-revision db-history
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -15,6 +15,26 @@ hub-test: ## Run hub unit tests
 
 hub-run: ## Run hub service locally
 	cd hub && uv run python -m desksense
+
+db-upgrade: ## Migrate the local database to head (the hub also does this on start)
+	cd hub && uv run desksense-db upgrade
+
+db-status: ## Local database revision + row counts
+	cd hub && uv run desksense-db status
+
+db-history: ## List migrations
+	cd hub && uv run desksense-db history
+
+# Next id = number of existing migrations + 1, zero-padded (v0002_xxx.py, ...).
+# Autogenerate diffs schema.py against a scratch db at head, so your local data is untouched.
+db-revision: ## New migration from schema.py changes: make db-revision m="add foo column"
+	@test -n "$(m)" || (echo 'usage: make db-revision m="describe the change"' && exit 1)
+	cd hub && tmp=$$(mktemp -d) && \
+	  uv run desksense-db --db $$tmp/rev.db upgrade && \
+	  uv run alembic -x db=$$tmp/rev.db revision --autogenerate \
+	    --rev-id $$(printf '%04d' $$(( $$(ls src/desksense/db/migrations/versions/v*.py | wc -l) + 1 ))) \
+	    -m "$(m)"; rm -rf $$tmp
+	@echo "Review the new file in hub/src/desksense/db/migrations/versions/, then make hub-test"
 
 PNPM ?= pnpm
 PI ?= pi@192.168.50.158
@@ -34,7 +54,7 @@ api-types: ## Regenerate web/lib/api-types.ts from the hub OpenAPI schema
 	cd web && npx -y -p typescript@5 -p openapi-typescript@7 openapi-typescript lib/openapi.json -o lib/api-types.ts
 
 deploy-pi: web-build ## Rsync hub + dashboard to the Pi, sync deps, restart service
-	rsync -az --delete --exclude .venv --exclude '__pycache__' --exclude '.*_cache' --exclude .coverage hub deploy $(PI):/opt/desksense/
+	rsync -az --delete --exclude .venv --exclude '__pycache__' --exclude '.*_cache' --exclude .coverage --exclude var hub deploy $(PI):/opt/desksense/
 	rsync -az --delete web/dist/client/ $(PI):/opt/desksense/web/
 	ssh $(PI) 'cd /opt/desksense/hub && ~/.local/bin/uv sync --locked --no-dev --python /usr/bin/python3 -q && sudo systemctl restart desksense-hub'
 

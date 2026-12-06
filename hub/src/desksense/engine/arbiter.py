@@ -9,6 +9,9 @@ Policy:
 - Responses block the same kind for a while: Done -> done_cooldown, Snooze -> snooze,
   Dismiss -> dismiss_cooldown.
 - After any response, no new reminder for `min_gap` (avoid chaining reminders back-to-back).
+
+Persistence stays outside: `drain_changes()` hands over the records touched since the last
+call, `snapshot()`/`restore()` carry cooldowns across restarts.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
 from desksense.domain.models import Reminder, ReminderKind, UserResponse
 
@@ -63,9 +67,36 @@ class Arbiter:
     _blocked_until: dict[ReminderKind, datetime] = field(default_factory=dict)
     _quiet_until: datetime | None = None
     _history: deque[ReminderRecord] = field(init=False)
+    _changed: dict[str, ReminderRecord] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
         self._history = deque(maxlen=self.policy.history_size)
+
+    # ---- persistence hooks ---------------------------------------------
+    def drain_changes(self) -> list[ReminderRecord]:
+        """Records created or resolved since the previous call (to persist)."""
+        changed, self._changed = list(self._changed.values()), {}
+        return changed
+
+    def snapshot(self) -> dict[str, Any]:
+        """Cooldown state as JSON-friendly data."""
+        return {
+            "blocked_until": {k.value: v.isoformat() for k, v in self._blocked_until.items()},
+            "quiet_until": self._quiet_until.isoformat() if self._quiet_until else None,
+        }
+
+    def restore(self, history: list[ReminderRecord], snapshot: dict[str, Any] | None) -> None:
+        """Load persisted history (newest first, none active) and cooldowns."""
+        self._history = deque(history, maxlen=self.policy.history_size)
+        if not snapshot:
+            return
+        for kind, until in (snapshot.get("blocked_until") or {}).items():
+            try:
+                self._blocked_until[ReminderKind(kind)] = datetime.fromisoformat(until)
+            except ValueError:
+                continue  # kind removed in a newer version
+        quiet = snapshot.get("quiet_until")
+        self._quiet_until = datetime.fromisoformat(quiet) if quiet else None
 
     @property
     def history(self) -> list[ReminderRecord]:
@@ -91,6 +122,7 @@ class Arbiter:
                 if until is None or until <= now:
                     self.active = ReminderRecord(candidate)
                     self._history.appendleft(self.active)
+                    self._changed[candidate.id] = self.active
                     changed = True
                     break
         return changed
@@ -113,4 +145,5 @@ class Arbiter:
         assert self.active is not None
         self.active.status = status
         self.active.resolved_at = now
+        self._changed[self.active.reminder.id] = self.active
         self.active = None

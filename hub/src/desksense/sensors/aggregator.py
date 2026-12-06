@@ -1,4 +1,8 @@
-"""Aggregates telemetry/status from ESP32 sensor nodes (in-memory, bounded)."""
+"""Aggregates telemetry/status from ESP32 sensor nodes.
+
+In-memory window (bounded) for the rules engine and live chart; the full history lives in
+the database (desksense.db) and refills this window on start.
+"""
 
 from __future__ import annotations
 
@@ -88,6 +92,12 @@ class EnvAggregator:
             device.sensors = {str(k): str(v) for k, v in payload["sensors"].items()}
         device.last_seen = now
         return device
+
+    def restore(self, samples: list[TelemetrySample], devices: list[DeviceInfo]) -> None:
+        """Refill from the database after a restart (samples oldest first)."""
+        self.samples.extend(samples)
+        for device in devices:
+            self.devices.setdefault(device.device_id, device)
 
     def latest(self) -> TelemetrySample | None:
         return self.samples[-1] if self.samples else None

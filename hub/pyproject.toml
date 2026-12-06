@@ -6,9 +6,11 @@ readme = "README.md"
 # Pi runs Raspberry Pi OS Trixie (Python 3.13); keep 3.11 as the floor
 requires-python = ">=3.11"
 dependencies = [
+  "alembic>=1.14",
   "fastapi>=0.115",          # HTTP API + SSE for the web dashboard
   "paho-mqtt>=2.1,<3",       # MQTT ingest from ESP32 sensor nodes
   "pydantic-settings>=2.6",  # typed config from env
+  "sqlalchemy>=2.0",
   "uvicorn>=0.32",
 ]
 
@@ -21,6 +23,7 @@ vision = [
 
 [project.scripts]
 desksense-hub = "desksense.__main__:main"
+desksense-db = "desksense.db.__main__:main"
 
 [dependency-groups]
 dev = [

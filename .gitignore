@@ -36,3 +36,8 @@ deploy/cloudflared/config.yml
 
 # Mosquitto password file (generate locally)
 deploy/mosquitto/passwd
+
+# Hub runtime data (SQLite db, backups)
+hub/var/
+*.db-wal
+*.db-shm

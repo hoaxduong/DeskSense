@@ -15,7 +15,7 @@ trên **Web dashboard** kèm **lý do** và ba lựa chọn: **Đã làm / Nhắ
 | `firmware/` | ESP32 + cảm biến | **Chỉ thu thập**: đọc CO₂/PM₂.₅/lux, làm mượt, publish MQTT |
 | `web/` | Trình duyệt (LAN) | **Kênh hiển thị lời nhắc** + 3 lựa chọn, trạng thái realtime, lịch sử, cài đặt — vinext static export, hub phục vụ ([ADR 0004](docs/adr/0004-web-ui-vinext-static-export.md)) |
 | `deploy/` | — | Mosquitto, systemd unit |
-| `docs/` | — | [Kiến trúc](docs/architecture.md), [MQTT contract](docs/mqtt-topics.md), [Phần cứng](docs/hardware.md), [ADR](docs/adr/) |
+| `docs/` | — | [Kiến trúc](docs/architecture.md), [MQTT contract](docs/mqtt-topics.md), [Phần cứng](docs/hardware.md), [Cơ sở dữ liệu](docs/database.md), [ADR](docs/adr/) |
 
 Chi tiết: [docs/architecture.md](docs/architecture.md).
 
@@ -32,7 +32,7 @@ DeskSense/
 │   │   ├── engine/arbiter.py # chọn lời nhắc: 1 lúc 1 cái, cooldown, snooze, khoảng nghỉ
 │   │   ├── service.py        # Hub: nguồn sự thật duy nhất, phát sự kiện SSE
 │   │   ├── api/              # FastAPI: /api/*, SSE /api/events, phục vụ web tĩnh
-│   │   └── storage/          # SQLite: sự kiện, phản hồi (TODO)
+│   │   └── db/               # SQLite: schema, Alembic migrations, Store, backup (docs/database.md)
 │   └── tests/
 ├── firmware/                 # PlatformIO, Arduino-ESP32 — sensor node
 ├── web/                      # vinext (static export) + shadcn/ui — dashboard
@@ -52,6 +52,8 @@ make help          # liệt kê lệnh
 make hub-sync      # cài deps dev cho hub
 make hub-test      # chạy unit test
 make hub-lint      # ruff + mypy
+make db-status     # SQLite local (hub/var/desksense.db): revision + số dòng; xem docs/database.md
+make db-revision m="..."  # tạo migration sau khi sửa hub/src/desksense/db/schema.py
 make broker-up     # Mosquitto local (cần tạo deploy/mosquitto/passwd trước)
 
 make web-install   # cài deps dashboard
@@ -88,7 +90,7 @@ make fw-build      # build firmware ESP32
 - [x] PlatformIO skeleton cho ESP32
 - [x] CI GitHub Actions (hub: lint/type/test; firmware: build)
 - [x] `.editorconfig`, `.gitignore`, pre-commit config, Makefile
-- [x] ADR 0001–0006 (ADR, vision cục bộ, MQTT, Web UI, MQTT từ xa qua tunnel, Pi trung tâm / ESP32 chỉ thu thập)
+- [x] ADR 0001–0007 (ADR, vision cục bộ, MQTT, Web UI, MQTT từ xa qua tunnel, Pi trung tâm / ESP32 chỉ thu thập, SQLite + Alembic)
 - [ ] Chọn LICENSE
 - [ ] Bật branch protection cho `main`, yêu cầu CI xanh trước khi merge
 - [ ] Commit `hub/uv.lock`; thêm Dependabot/Renovate cho pip + GitHub Actions
@@ -159,7 +161,7 @@ make fw-build      # build firmware ESP32
 - [x] `EnvAggregator`: gộp telemetry, loại giá trị ngoài dải vật lý, phát hiện dữ liệu cũ (> 5 phút)
 - [x] Arbiter (có trạng thái, chỉ sống trên Pi): tối đa 1 lời nhắc đang hoạt động, cooldown theo loại, khoảng nghỉ 2 phút giữa hai lời nhắc
 - [ ] Giới hạn số lời nhắc/giờ; lời nhắc ưu tiên cao có được chen ngang lời nhắc đang hiện không?
-- [ ] **Hiện chỉ lưu trong RAM (restart là mất)** → lưu lời nhắc đang hoạt động vào SQLite → khôi phục sau khi hub restart; nhiều tab dashboard thấy cùng một trạng thái
+- [x] Lưu bền lịch sử lời nhắc + cooldown vào SQLite, khôi phục sau restart (lời nhắc đang hiện lúc tắt ⇒ `cleared`); nhiều tab dashboard thấy cùng một trạng thái (SSE snapshot)
 - [x] Xử lý phản hồi: **Đã làm** ⇒ reset bộ đếm (ngồi/uống nước), cooldown 30 phút; **Nhắc sau** ⇒ 10 phút; **Bỏ qua** ⇒ 60 phút
 - [x] Thu hồi lời nhắc khi ngữ cảnh đổi (user rời bàn, CO₂ đã giảm, dữ liệu cũ) → trạng thái `cleared`, đẩy qua SSE
 - [ ] Quiet hours / lịch làm việc / chế độ “tập trung” (Do Not Disturb)
@@ -169,8 +171,12 @@ make fw-build      # build firmware ESP32
 - [ ] Đa ngôn ngữ cho `reason` (vi/en) — tách chuỗi khỏi code
 
 ### 6. Lưu trữ & phản hồi người dùng
-- [ ] SQLite (WAL) + migrations: presence events, telemetry tổng hợp, reminders, responses
-- [ ] Chính sách lưu giữ dữ liệu (vd. raw telemetry 7 ngày, tổng hợp theo giờ 1 năm)
+- [x] SQLite (WAL) + SQLAlchemy Core + Alembic migrations ([ADR 0007](docs/adr/0007-sqlite-alembic-persistence.md), [docs/database.md](docs/database.md)): devices, telemetry, reminders, presence_log, hub_state
+- [x] Tự migrate khi hub khởi động (một transaction, backup trước); test chống drift schema ⇄ migrations; CLI `desksense-db`
+- [x] Backup online hằng ngày (systemd timer, giữ 14) + trước mỗi migration
+- [x] Lưu giữ: telemetry thô 30 ngày, lời nhắc/presence 365 ngày (dọn mỗi giờ)
+- [ ] Tổng hợp telemetry theo giờ (giữ 1 năm) + `GET /api/telemetry` đọc từ DB cho khoảng > 24 h
+- [ ] Đồng bộ backup ra ngoài Pi (NAS / R2 / máy khác) — hiện backup nằm cùng thẻ SD
 - [ ] Thống kê: tỉ lệ Đã làm/Nhắc sau/Bỏ qua theo loại gợi ý → điều chỉnh ngưỡng/tần suất
 - [ ] (Tùy chọn) Tích hợp Home Assistant qua MQTT Discovery (dashboard chính: mục 7)
 - [ ] Export / xoá toàn bộ dữ liệu cá nhân

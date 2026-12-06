@@ -8,16 +8,21 @@ Type=simple
 User=desksense
 Group=video
 WorkingDirectory=/opt/desksense/hub
+# Defaults; /etc/desksense/hub.env overrides them
+Environment=DESKSENSE_DB_PATH=/var/lib/desksense/desksense.db
 EnvironmentFile=/etc/desksense/hub.env
 ExecStart=/opt/desksense/hub/.venv/bin/python -m desksense
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=15
 # Hardening
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/desksense
+# /var/lib/desksense (SQLite db + backups/), created and owned for User= by systemd
+StateDirectory=desksense
+StateDirectoryMode=0750
 SupplementaryGroups=video
 
 [Install]
