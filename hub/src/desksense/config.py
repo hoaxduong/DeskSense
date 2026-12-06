@@ -39,6 +39,13 @@ class Settings(BaseSettings):
     vision_height: int = 480
     vision_model_path: Path = Path("models/movenet_singlepose_lightning_int8.tflite")
     vision_threads: int = 2
+    # Cup/bottle detector used to confirm drinking. Missing file = pose-only (never auto-counts).
+    vision_objects_model_path: Path = Path("models/efficientdet_lite0.tflite")
+    # Palm detector (MediaPipe palm detection lite): hand over the mouth = drinking.
+    vision_hands_model_path: Path = Path("models/palm_detection_lite.tflite")
+    vision_burst_fps: float = 4.0  # while a hand is at the mouth / arms up / moving
+    # Drinks below this confidence are shown on /vision but not counted (0.9 = cup seen).
+    vision_min_drink_confidence: float = 0.8
     # The debug view (keypoints on the dashboard) switches itself off after this long.
     vision_debug_minutes: int = 10
 

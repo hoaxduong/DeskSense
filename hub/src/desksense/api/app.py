@@ -31,6 +31,7 @@ from desksense.domain.models import Presence
 from desksense.engine.arbiter import ReminderNotActiveError
 from desksense.sensors.mqtt_ingest import MqttIngest
 from desksense.service import Hub, Retention
+from desksense.vision.actions import ActionEvent
 from desksense.vision.detector import PresenceDetector
 from desksense.vision.runtime import Vision, build_detector
 
@@ -49,6 +50,7 @@ def build_hub(settings: Settings) -> Hub:
             reminders=timedelta(days=settings.reminder_retention_days),
             presence_restore=timedelta(seconds=settings.presence_restore_seconds),
         ),
+        min_drink_confidence=settings.vision_min_drink_confidence,
     )
 
 
@@ -62,20 +64,8 @@ def create_app(
     settings = settings or Settings()
     hub = hub or build_hub(settings)
     loop_ref: list[asyncio.AbstractEventLoop] = []
-
-    def report_presence(presence: Presence) -> None:
-        # Called from the vision thread (or the loop itself): marshal onto the event loop.
-        if loop_ref:
-            loop_ref[0].call_soon_threadsafe(hub.set_presence, presence, "vision")
-
-    owned, setup_error = False, None
-    if detector is None and settings.vision_enabled:
-        try:
-            detector, owned = build_detector(settings, report_presence), True
-        except Exception as exc:
-            log.exception("Vision disabled: setup failed")
-            setup_error = str(exc)
-    vision = Vision(hub, detector, timedelta(minutes=settings.vision_debug_minutes), setup_error)
+    vision, owned = _setup_vision(settings, hub, detector, loop_ref)
+    detector = vision.detector
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -121,6 +111,34 @@ def create_app(
             log.warning("web_dir %s not found; serving API only", settings.web_dir)
 
     return app
+
+
+def _setup_vision(
+    settings: Settings,
+    hub: Hub,
+    detector: PresenceDetector | None,
+    loop_ref: list[asyncio.AbstractEventLoop],
+) -> tuple[Vision, bool]:
+    """Returns the vision facade and whether the app owns (starts/stops) the detector."""
+
+    def report_presence(presence: Presence) -> None:
+        # Called from the vision thread (or the loop itself): marshal onto the event loop.
+        if loop_ref:
+            loop_ref[0].call_soon_threadsafe(hub.set_presence, presence, "vision")
+
+    def report_action(event: ActionEvent) -> None:
+        if loop_ref:
+            loop_ref[0].call_soon_threadsafe(hub.on_action, event)
+
+    owned, setup_error = False, None
+    if detector is None and settings.vision_enabled:
+        try:
+            detector, owned = build_detector(settings, report_presence, report_action), True
+        except Exception as exc:
+            log.exception("Vision disabled: setup failed")
+            setup_error = str(exc)
+    debug_for = timedelta(minutes=settings.vision_debug_minutes)
+    return Vision(hub, detector, debug_for, setup_error), owned
 
 
 def _api_router(hub: Hub, vision: Vision) -> APIRouter:

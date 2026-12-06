@@ -19,6 +19,7 @@ from desksense.domain.models import Context, Presence, ReminderKind, UserRespons
 from desksense.engine.arbiter import Arbiter, ReminderRecord
 from desksense.engine.rules import Thresholds, evaluate
 from desksense.sensors.aggregator import EnvAggregator, TelemetrySample
+from desksense.vision.actions import ActionEvent, ActionKind
 
 if TYPE_CHECKING:
     from desksense.db.store import Store
@@ -54,19 +55,32 @@ def utcnow() -> datetime:
 
 
 @dataclass(frozen=True, slots=True)
+class HandledAction:
+    """An action seen by the camera and what the hub did with it (shown on the dashboard)."""
+
+    kind: ActionKind
+    at: datetime
+    confidence: float
+    confirmed: ReminderKind | None  # reminder auto-confirmed as "Đã làm", if any
+    counted: bool  # changed hub state (hydration time / sitting break)
+
+
+@dataclass(frozen=True, slots=True)
 class HubEvent:
     kind: Literal["state", "telemetry"]
     sample: TelemetrySample | None = None
 
 
 class Hub:
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         thresholds: Thresholds | None = None,
         arbiter: Arbiter | None = None,
         clock: Clock = utcnow,
         store: Store | None = None,
         retention: Retention | None = None,
+        *,
+        min_drink_confidence: float = 0.8,
     ) -> None:
         self.clock = clock
         self.store = store
@@ -82,6 +96,9 @@ class Hub:
         self.at_desk_since: datetime | None = None
         self.seated_since: datetime | None = None
         self.last_hydrate_at: datetime | None = None
+        # Pose-only "drinks" (no cup seen) are too ambiguous to count; tune via settings.
+        self.min_drink_confidence = min_drink_confidence
+        self.last_action: HandledAction | None = None
 
         self._subscribers: set[asyncio.Queue[HubEvent]] = set()
         self._last_heartbeat: datetime | None = None
@@ -165,6 +182,38 @@ class Hub:
         self.tick()
         self._publish(HubEvent("state"))
         return record
+
+    def on_action(self, event: ActionEvent) -> None:
+        """Camera-detected action. Confirms the matching active reminder ("Đã làm") or, with
+        no reminder showing, updates the state the reminder is based on."""
+        now = self.clock()
+        active = self.arbiter.active
+        active_kind = active.reminder.kind if active else None
+        confirmed: ReminderKind | None = None
+        counted = False
+
+        if event.kind is ActionKind.DRINK:
+            if event.confidence >= self.min_drink_confidence:
+                counted = True
+                if active and active_kind is ReminderKind.HYDRATE:
+                    self.respond(active.reminder.id, UserResponse.DONE)
+                    confirmed = ReminderKind.HYDRATE
+                else:
+                    self.last_hydrate_at = now
+        elif active and active_kind is ReminderKind.MOVE:
+            self.respond(active.reminder.id, UserResponse.DONE)  # resets the sitting timer
+            confirmed, counted = ReminderKind.MOVE, True
+        elif event.kind is ActionKind.EXERCISE and self.presence is Presence.SITTING:
+            # 15 s of real movement counts as a break even without a reminder; a single
+            # stretch does not (it only confirms a MOVE reminder that is showing).
+            self.seated_since, counted = now, True
+
+        self.last_action = HandledAction(event.kind, now, event.confidence, confirmed, counted)
+        log.info("Action %s -> confirmed=%s counted=%s", event.kind, confirmed, counted)
+        if counted and confirmed is None:
+            self._save_hub_state(now)
+            self.tick()
+        self._publish(HubEvent("state"))
 
     def tick(self) -> bool:
         """Re-evaluate rules; returns True if the active reminder changed."""

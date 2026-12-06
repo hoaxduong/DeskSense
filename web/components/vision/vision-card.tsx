@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { api, ApiError, type Vision } from "@/lib/api"
-import { fmtNumber, fmtTime, PRESENCE_LABEL } from "@/lib/format"
+import { ACTION_KIND_LABEL, fmtNumber, fmtTime, PRESENCE_LABEL } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 // Pixels never leave the Pi (ADR 0002): the debug view draws keypoints only.
@@ -55,10 +55,10 @@ function Skeleton2D({ keypoints, vision }: { keypoints: Keypoint[] | null; visio
   const ls = keypoints?.[5]
   const rs = keypoints?.[6]
   const shouldersOk = ls && rs && ls.score >= MIN_SCORE && rs.score >= MIN_SCORE
-  // Standing threshold depends on how wide the shoulders look (distance to camera).
-  const standY = shouldersOk
-    ? seatedY - (vision.standing_rise ?? 1) * Math.max(Math.abs(ls.x - rs.x), 0.05) * H
-    : null
+  // Standing threshold: calibrated shoulder width if set, else how wide they look right now.
+  const liveScale = shouldersOk ? Math.max(Math.hypot(ls.x - rs.x, ls.y - rs.y), 0.05) : null
+  const scale = vision.seated_scale ?? liveScale
+  const standY = scale != null ? seatedY - (vision.standing_rise ?? 1) * scale * H : null
   const p = (k: Keypoint) => ({ x: k.x * W, y: k.y * H })
 
   // Live frame from the Pi's RAM (debug only, never cached); the skeleton is drawn on top.
@@ -141,12 +141,94 @@ function Skeleton2D({ keypoints, vision }: { keypoints: Keypoint[] | null; visio
       <text x={W - 8} y={H - 10} fill="#e4e4e7" fontSize={14} textAnchor="end">
         Ảnh trực tiếp · chỉ trong RAM, không lưu
       </text>
+      {vision.debug?.detections.map((d, i) => {
+        const [x0, y0, x1, y1] = d.box
+        return (
+          <g key={`det${i}`}>
+            <rect
+              x={x0 * W}
+              y={y0 * H}
+              width={(x1 - x0) * W}
+              height={(y1 - y0) * H}
+              fill="none"
+              stroke={d.label === "hand" ? "#f472b6" : "#38bdf8"}
+              strokeWidth={3}
+            />
+            <text
+              x={x0 * W + 4}
+              y={y0 * H - 6}
+              fill={d.label === "hand" ? "#f472b6" : "#38bdf8"}
+              fontSize={16}
+            >
+              {`${d.label} ${d.score.toFixed(2)}`}
+            </text>
+          </g>
+        )
+      })}
       {!keypoints && (
         <text x={W / 2} y={H / 2} fill="#a1a1aa" fontSize={20} textAnchor="middle">
           Không có pose
         </text>
       )}
     </svg>
+    </div>
+  )
+}
+
+function Cue({ on, children }: { on: boolean | undefined; children: React.ReactNode }) {
+  return (
+    <Badge
+      variant="outline"
+      className={cn(on ? "border-emerald-600 bg-emerald-600 text-white" : "text-muted-foreground")}
+    >
+      {children}
+    </Badge>
+  )
+}
+
+function ActionsPanel({ vision }: { vision: Vision }) {
+  const a = vision.actions
+  if (!a) return null
+  const c = a.cues
+  return (
+    <div className="space-y-2 pt-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">Hành động</h3>
+        {a.burst && <Badge variant="secondary">Đang lấy mẫu nhanh</Badge>}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <Cue on={c?.palm_at_mouth}>Bàn tay ở miệng</Cue>
+        <Cue on={c?.face_hidden}>Mặt bị che</Cue>
+        <Cue on={c?.hand_at_mouth}>Cổ tay ở miệng</Cue>
+        <Cue on={c?.container_at_mouth}>Cốc/chai ở miệng</Cue>
+        <Cue on={c?.arms_up}>Giơ tay qua đầu</Cue>
+        <Cue on={c?.motion != null && c.motion >= 0.25}>
+          Chuyển động {c?.motion != null ? fmtNumber(c.motion, 2) : "—"}
+        </Cue>
+      </div>
+      {(!a.object_model || !a.hand_model) && (
+        <p className="text-xs text-amber-600">
+          Thiếu model {!a.hand_model && "bàn tay"} {!a.object_model && "cốc/chai"}: chạy{" "}
+          <code>make vision-model</code> rồi deploy lại.
+        </p>
+      )}
+      {a.recent.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Chưa ghi nhận hành động nào.</p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          {a.recent.slice(0, 8).map((e) => (
+            <li key={`${e.kind}-${e.at}`} className="flex justify-between gap-3">
+              <span>
+                {fmtTime(e.at)} · {ACTION_KIND_LABEL[e.kind]}
+                <span className="text-muted-foreground"> · {e.reason}</span>
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {fmtNumber(e.confidence * 100)}%
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -277,6 +359,7 @@ export function VisionCard() {
                   : "—"}
               </Row>
               <Row label="Cập nhật">{vision.updated_at ? fmtTime(vision.updated_at) : "—"}</Row>
+              <ActionsPanel vision={vision} />
             </div>
 
             {debugOn && vision.debug && (

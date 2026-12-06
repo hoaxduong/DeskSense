@@ -10,6 +10,7 @@ from desksense.domain.models import Presence, Priority, ReminderKind, UserRespon
 from desksense.engine.arbiter import ReminderRecord, ReminderStatus
 from desksense.sensors.aggregator import DeviceInfo, TelemetrySample
 from desksense.service import Hub
+from desksense.vision.actions import ActionKind
 
 
 class PresenceOut(BaseModel):
@@ -59,6 +60,16 @@ class ThresholdsOut(BaseModel):
     min_lux: float
 
 
+class ActionOut(BaseModel):
+    """Latest camera-detected action and what the hub did with it."""
+
+    kind: ActionKind
+    at: datetime
+    confidence: float
+    confirmed: ReminderKind | None  # reminder auto-confirmed as "Đã làm"
+    counted: bool
+
+
 class StateOut(BaseModel):
     server_time: datetime
     presence: PresenceOut
@@ -66,6 +77,7 @@ class StateOut(BaseModel):
     active_reminder: ReminderOut | None
     devices: list[DeviceOut]
     thresholds: ThresholdsOut
+    last_action: ActionOut | None
 
 
 class TelemetryPoint(BaseModel):
@@ -157,4 +169,9 @@ def state_out(hub: Hub) -> StateOut:
             pm25_purifier_ugm3=th.pm25_purifier_ugm3,
             min_lux=th.min_lux,
         ),
+        last_action=ActionOut(
+            kind=a.kind, at=a.at, confidence=a.confidence, confirmed=a.confirmed, counted=a.counted
+        )
+        if (a := hub.last_action)
+        else None,
     )

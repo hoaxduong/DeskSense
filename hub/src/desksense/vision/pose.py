@@ -82,6 +82,19 @@ class FrameSource(Protocol):
     def close(self) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class Detection:
+    label: str  # COCO label, e.g. "cup"
+    score: float
+    box: tuple[float, float, float, float]  # x0, y0, x1, y1, frame-normalised
+
+
+class ObjectDetector(Protocol):
+    """Finds objects (e.g. cups) in a frame."""
+
+    def detect(self, frame: Frame) -> list[Detection]: ...
+
+
 class PoseEstimator(Protocol):
     """Model adapter (MediaPipe / MoveNet / YOLO-pose: chosen by ADR after benchmarking)."""
 

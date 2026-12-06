@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TELEMETRY_WINDOW_MIN, useHub } from "@/hooks/use-hub"
+import { useActionToasts } from "@/hooks/use-action-toasts"
 import { useReminderAlerts } from "@/hooks/use-reminder-alerts"
 import { fmtTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -81,6 +82,7 @@ function Header({
 export function Dashboard() {
   const { state, telemetry, connected } = useHub()
   const alerts = useReminderAlerts(state?.active_reminder)
+  useActionToasts(state ? state.last_action : undefined)
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">

@@ -378,18 +378,226 @@
   },
   "components": {
     "schemas": {
+      "ActionEventOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ActionKind"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "at",
+          "confidence",
+          "reason"
+        ],
+        "title": "ActionEventOut"
+      },
+      "ActionKind": {
+        "type": "string",
+        "enum": [
+          "drink",
+          "stretch",
+          "exercise"
+        ],
+        "title": "ActionKind"
+      },
+      "ActionOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ActionKind"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "confirmed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReminderKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counted": {
+            "type": "boolean",
+            "title": "Counted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "at",
+          "confidence",
+          "confirmed",
+          "counted"
+        ],
+        "title": "ActionOut",
+        "description": "Latest camera-detected action and what the hub did with it."
+      },
+      "ActionsOut": {
+        "properties": {
+          "cues": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CuesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "burst": {
+            "type": "boolean",
+            "title": "Burst"
+          },
+          "object_model": {
+            "type": "boolean",
+            "title": "Object Model"
+          },
+          "hand_model": {
+            "type": "boolean",
+            "title": "Hand Model"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/ActionEventOut"
+            },
+            "type": "array",
+            "title": "Recent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cues",
+          "burst",
+          "object_model",
+          "hand_model",
+          "recent"
+        ],
+        "title": "ActionsOut"
+      },
       "CalibrateOut": {
         "properties": {
           "seated_shoulder_y": {
             "type": "number",
             "title": "Seated Shoulder Y"
+          },
+          "seated_scale": {
+            "type": "number",
+            "title": "Seated Scale"
           }
         },
         "type": "object",
         "required": [
-          "seated_shoulder_y"
+          "seated_shoulder_y",
+          "seated_scale"
         ],
         "title": "CalibrateOut"
+      },
+      "CuesOut": {
+        "properties": {
+          "hand_at_mouth": {
+            "type": "boolean",
+            "title": "Hand At Mouth"
+          },
+          "container_at_mouth": {
+            "type": "boolean",
+            "title": "Container At Mouth"
+          },
+          "arms_up": {
+            "type": "boolean",
+            "title": "Arms Up"
+          },
+          "motion": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motion"
+          },
+          "palm_at_mouth": {
+            "type": "boolean",
+            "title": "Palm At Mouth"
+          },
+          "face_hidden": {
+            "type": "boolean",
+            "title": "Face Hidden"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hand_at_mouth",
+          "container_at_mouth",
+          "arms_up",
+          "motion",
+          "palm_at_mouth",
+          "face_hidden"
+        ],
+        "title": "CuesOut"
+      },
+      "DetectionOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "box": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "score",
+          "box"
+        ],
+        "title": "DetectionOut"
       },
       "DeviceOut": {
         "properties": {
@@ -793,6 +1001,16 @@
           },
           "thresholds": {
             "$ref": "#/components/schemas/ThresholdsOut"
+          },
+          "last_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -802,7 +1020,8 @@
           "env",
           "active_reminder",
           "devices",
-          "thresholds"
+          "thresholds",
+          "last_action"
         ],
         "title": "StateOut"
       },
@@ -1026,12 +1245,20 @@
               }
             ],
             "title": "Pose Score"
+          },
+          "detections": {
+            "items": {
+              "$ref": "#/components/schemas/DetectionOut"
+            },
+            "type": "array",
+            "title": "Detections"
           }
         },
         "type": "object",
         "required": [
           "keypoints",
-          "pose_score"
+          "pose_score",
+          "detections"
         ],
         "title": "VisionDebugOut",
         "description": "Only present while debug mode is on."
@@ -1203,6 +1430,17 @@
             ],
             "title": "Seated Shoulder Y"
           },
+          "seated_scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seated Scale"
+          },
           "standing_rise": {
             "anyOf": [
               {
@@ -1246,6 +1484,16 @@
                 "type": "null"
               }
             ]
+          },
+          "actions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1267,10 +1515,12 @@
           "candidate",
           "candidate_since",
           "seated_shoulder_y",
+          "seated_scale",
           "standing_rise",
           "min_confidence",
           "debug_until",
-          "debug"
+          "debug",
+          "actions"
         ],
         "title": "VisionOut"
       }

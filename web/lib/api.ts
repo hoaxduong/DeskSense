@@ -13,6 +13,7 @@ export type UserResponse = Schemas["ResponseIn"]["action"]
 export type Device = Schemas["DeviceOut"]
 export type Thresholds = Schemas["ThresholdsOut"]
 export type Vision = Schemas["VisionOut"]
+export type ActionKind = Schemas["ActionOut"]["kind"]
 export type VisionControl = Schemas["VisionControlIn"]
 
 export class ApiError extends Error {

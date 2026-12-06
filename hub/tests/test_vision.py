@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from desksense.domain.models import Presence
-from desksense.vision.classify import Observation, classify
+from desksense.vision.classify import ClassifierConfig, Observation, classify
 from desksense.vision.detector import CalibrationError, PresenceDetector
 from desksense.vision.movenet import Letterbox, decode
 from desksense.vision.pose import KP, Frame, FrameStats, Keypoint, Pose
@@ -87,9 +87,30 @@ def test_filter_needs_dwell_before_switching() -> None:
 
 def test_brief_absence_does_not_count_as_away() -> None:
     f = PresenceFilter(initial=Presence.SITTING)
-    assert feed(f, Presence.AWAY, 30) is Presence.SITTING  # leaned out of view
-    f.update(obs(Presence.SITTING), T0 + timedelta(seconds=31))  # back: candidate reset
-    assert f.update(obs(Presence.AWAY), T0 + timedelta(seconds=70)) is Presence.SITTING
+    assert feed(f, Presence.AWAY, 30) is Presence.SITTING  # leaned out of view for 30 s
+
+
+def test_noisy_frames_do_not_block_a_change() -> None:
+    f = PresenceFilter()
+    noisy = [Presence.SITTING, Presence.SITTING, Presence.UNKNOWN, Presence.SITTING, Presence.AWAY]
+    states = [f.update(obs(noisy[s % 5]), T0 + timedelta(seconds=s)) for s in range(11)]
+    assert states[-1] is Presence.SITTING  # 60% sitting over 10 s is enough
+    assert states[9] is Presence.UNKNOWN  # but not before the window is covered
+
+
+def test_mostly_noise_does_not_switch() -> None:
+    f = PresenceFilter()
+    mixed = [Presence.SITTING, Presence.UNKNOWN]  # 50 %
+    for s in range(30):
+        f.update(obs(mixed[s % 2]), T0 + timedelta(seconds=s))
+    assert f.state is Presence.UNKNOWN
+
+
+def test_hold_keeps_state_and_is_not_stale() -> None:
+    f = PresenceFilter(initial=Presence.SITTING)
+    for s in range(40):
+        assert f.hold(T0 + timedelta(seconds=s)) is Presence.SITTING
+    assert f.update(None, T0 + timedelta(seconds=45)) is Presence.SITTING
 
 
 def test_low_confidence_counts_as_unknown() -> None:
@@ -152,7 +173,7 @@ def test_pause_reports_unknown_and_calibration_uses_shoulders() -> None:
     for s in range(12):
         now[0] = T0 + timedelta(seconds=s)
         det.step()
-    assert det.calibrate_seated() == 0.55
+    assert det.calibrate_seated() == (0.55, 0.2)
 
     det.set_paused(True)
     assert changes[-1] is Presence.UNKNOWN
@@ -190,3 +211,22 @@ def test_movenet_on_empty_scene_is_away() -> None:
     poses = MoveNetEstimator(MODEL).estimate(Frame(T0, pixels, OK))
     assert len(poses) == 1
     assert classify(poses, OK).presence is Presence.AWAY
+
+
+def test_calibrated_scale_keeps_angled_camera_from_reading_standing() -> None:
+    # Camera at an angle: shoulders look narrow (0.06 apart) and sit a bit above the line.
+    angled = pose(
+        {KP.NOSE: (0.5, 0.3), KP.LEFT_SHOULDER: (0.53, 0.47), KP.RIGHT_SHOULDER: (0.47, 0.47)}
+    )
+    assert classify([angled], OK).presence is Presence.STANDING  # 0.08 / 0.06 => "rise" 1.3
+    calibrated = ClassifierConfig(seated_shoulder_y=0.5, seated_scale=0.2)
+    assert classify([angled], OK, calibrated).presence is Presence.SITTING
+
+
+def test_one_visible_shoulder_is_enough() -> None:
+    one = pose(
+        {KP.LEFT_EYE: (0.53, 0.32), KP.RIGHT_EYE: (0.47, 0.32), KP.LEFT_SHOULDER: (0.6, 0.55)}
+    )
+    o = classify([one], OK)
+    assert o.presence is Presence.SITTING
+    assert "one shoulder" in o.reason

@@ -90,7 +90,7 @@ make fw-build      # build firmware ESP32
 - [x] PlatformIO skeleton cho ESP32
 - [x] CI GitHub Actions (hub: lint/type/test; firmware: build)
 - [x] `.editorconfig`, `.gitignore`, pre-commit config, Makefile
-- [x] ADR 0001–0007 (ADR, vision cục bộ, MQTT, Web UI, MQTT từ xa qua tunnel, Pi trung tâm / ESP32 chỉ thu thập, SQLite + Alembic)
+- [x] ADR 0001–0009 (ADR, vision cục bộ, MQTT, Web UI, MQTT từ xa qua tunnel, Pi trung tâm / ESP32 chỉ thu thập, SQLite + Alembic)
 - [ ] Chọn LICENSE
 - [ ] Bật branch protection cho `main`, yêu cầu CI xanh trước khi merge
 - [ ] Commit `hub/uv.lock`; thêm Dependabot/Renovate cho pip + GitHub Actions
@@ -151,6 +151,7 @@ make fw-build      # build firmware ESP32
 - [x] Trả về `unknown` khi: confidence thấp, quá tối, camera bị che/mất, nhiều người trong khung hình
 - [x] Presence state machine: hysteresis/debounce (vd. cần N giây ổn định mới đổi trạng thái), tính `seated_minutes`
 - [ ] Đứng dậy ≥ X phút / rời bàn ⇒ reset bộ đếm ngồi
+- [x] Nhận diện uống nước (bàn tay bằng MediaPipe palm detection + cốc/chai bằng EfficientDet-Lite0), vươn vai, vận động tại chỗ ⇒ tự xác nhận lời nhắc ([ADR 0009](docs/adr/0009-camera-action-recognition.md))
 - [ ] Bộ dữ liệu đánh giá (tự quay, có đồng ý, **không commit**) → đo precision/recall từng trạng thái
 - [x] Privacy: frame chỉ trong RAM, không ghi đĩa/mạng; công tắc tạm dừng camera trên dashboard
 - [ ] Đèn báo camera (phần cứng)

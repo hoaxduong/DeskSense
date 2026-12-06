@@ -7,16 +7,29 @@ help: ## Show available targets
 hub-sync: ## Install hub dependencies (dev, incl. vision)
 	cd hub && uv sync --extra vision
 
-# MoveNet SinglePose Lightning int8 (ADR 0008). Pinned by checksum; not committed (hub/models/).
-VISION_MODEL := hub/models/movenet_singlepose_lightning_int8.tflite
-VISION_MODEL_URL := https://tfhub.dev/google/lite-model/movenet/singlepose/lightning/tflite/int8/4?lite-format=tflite
-VISION_MODEL_SHA256 := cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105
+# Vision models (ADR 0008, 0009). Pinned by checksum; not committed (hub/models/).
+#   MoveNet SinglePose Lightning int8: pose.  EfficientDet-Lite0: cups/bottles.
+#   MediaPipe palm detection lite: hands (a palm over the mouth = drinking).
+POSE_MODEL := hub/models/movenet_singlepose_lightning_int8.tflite
+POSE_MODEL_URL := https://tfhub.dev/google/lite-model/movenet/singlepose/lightning/tflite/int8/4?lite-format=tflite
+POSE_MODEL_SHA256 := cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105
+OBJECTS_MODEL := hub/models/efficientdet_lite0.tflite
+OBJECTS_MODEL_URL := https://tfhub.dev/tensorflow/lite-model/efficientdet/lite0/detection/metadata/1?lite-format=tflite
+OBJECTS_MODEL_SHA256 := 2e04c53bfeac0ac2a30c057c7e2a777594ce39baaac35a92f74fb1e8c4fc4e0b
+HANDS_MODEL := hub/models/palm_detection_lite.tflite
+HANDS_MODEL_URL := https://storage.googleapis.com/mediapipe-assets/palm_detection_lite.tflite
+HANDS_MODEL_SHA256 := e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18
 
-vision-model: ## Download the pose model into hub/models/ (checksum verified)
+define fetch_model
+	@test -f $(1) || { curl -fsSL -o $(1).part '$(2)' && mv $(1).part $(1); }
+	@echo "$(3)  $(1)" | shasum -a 256 -c -
+endef
+
+vision-model: ## Download the vision models into hub/models/ (checksum verified)
 	@mkdir -p hub/models
-	@test -f $(VISION_MODEL) || curl -fsSL -o $(VISION_MODEL).part '$(VISION_MODEL_URL)' && \
-	  { test ! -f $(VISION_MODEL).part || mv $(VISION_MODEL).part $(VISION_MODEL); }
-	@echo "$(VISION_MODEL_SHA256)  $(VISION_MODEL)" | shasum -a 256 -c -
+	$(call fetch_model,$(POSE_MODEL),$(POSE_MODEL_URL),$(POSE_MODEL_SHA256))
+	$(call fetch_model,$(OBJECTS_MODEL),$(OBJECTS_MODEL_URL),$(OBJECTS_MODEL_SHA256))
+	$(call fetch_model,$(HANDS_MODEL),$(HANDS_MODEL_URL),$(HANDS_MODEL_SHA256))
 
 hub-lint: ## Lint + format check + type check hub
 	cd hub && uv run ruff check . && uv run ruff format --check . && uv run mypy src

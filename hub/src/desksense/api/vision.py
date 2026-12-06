@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from desksense.domain.models import Presence
+from desksense.vision.actions import ActionKind
 from desksense.vision.detector import CalibrationError
 from desksense.vision.runtime import Vision, cpu_temp_c
 
@@ -29,11 +30,42 @@ class ObservationOut(BaseModel):
     reason: str
 
 
+class DetectionOut(BaseModel):
+    label: str
+    score: float
+    box: tuple[float, float, float, float]  # x0, y0, x1, y1, frame-normalised
+
+
 class VisionDebugOut(BaseModel):
     """Only present while debug mode is on."""
 
     keypoints: list[KeypointOut] | None  # COCO-17 order, frame-normalised; None = no pose
     pose_score: float | None
+    detections: list[DetectionOut]  # hands; cups/bottles when something is at the mouth
+
+
+class CuesOut(BaseModel):
+    hand_at_mouth: bool
+    container_at_mouth: bool
+    arms_up: bool
+    motion: float | None
+    palm_at_mouth: bool
+    face_hidden: bool
+
+
+class ActionEventOut(BaseModel):
+    kind: ActionKind
+    at: datetime
+    confidence: float
+    reason: str
+
+
+class ActionsOut(BaseModel):
+    cues: CuesOut | None  # latest frame; None = no usable person
+    burst: bool  # sampling at burst fps right now
+    object_model: bool  # cup/bottle detector loaded
+    hand_model: bool  # palm detector loaded
+    recent: list[ActionEventOut]  # newest first
 
 
 class VisionOut(BaseModel):
@@ -54,10 +86,12 @@ class VisionOut(BaseModel):
     candidate: Presence | None  # state the filter is waiting to confirm
     candidate_since: datetime | None
     seated_shoulder_y: float | None
+    seated_scale: float | None  # calibrated shoulder width; None = measured per frame
     standing_rise: float | None
     min_confidence: float | None
     debug_until: datetime | None
     debug: VisionDebugOut | None
+    actions: ActionsOut | None
 
 
 class VisionControlIn(BaseModel):
@@ -67,6 +101,7 @@ class VisionControlIn(BaseModel):
 
 class CalibrateOut(BaseModel):
     seated_shoulder_y: float
+    seated_scale: float
 
 
 def vision_out(vision: Vision, now: datetime) -> VisionOut:
@@ -90,10 +125,12 @@ def vision_out(vision: Vision, now: datetime) -> VisionOut:
             candidate=None,
             candidate_since=None,
             seated_shoulder_y=None,
+            seated_scale=None,
             standing_rise=None,
             min_confidence=None,
             debug_until=None,
             debug=None,
+            actions=None,
         )
     last, obs = det.last, det.last_observation
     debug = None
@@ -104,7 +141,13 @@ def vision_out(vision: Vision, now: datetime) -> VisionOut:
             if pose
             else None,
             pose_score=pose.score if pose else None,
+            detections=[
+                DetectionOut(label=d.label, score=d.score, box=d.box) for d in last.detections
+            ]
+            if last
+            else [],
         )
+    c = last.cues if last else None
     return VisionOut(
         enabled=True,
         status=det.status,
@@ -127,10 +170,30 @@ def vision_out(vision: Vision, now: datetime) -> VisionOut:
         candidate=det.filter.candidate,
         candidate_since=det.filter.candidate_since,
         seated_shoulder_y=det.classifier.seated_shoulder_y,
+        seated_scale=det.classifier.seated_scale,
         standing_rise=det.classifier.standing_rise,
         min_confidence=det.filter.cfg.min_confidence,
         debug_until=vision.debug_until if debug else None,
         debug=debug,
+        actions=ActionsOut(
+            cues=CuesOut(
+                hand_at_mouth=c.hand_at_mouth,
+                container_at_mouth=c.container_at_mouth,
+                arms_up=c.arms_up,
+                motion=c.motion,
+                palm_at_mouth=c.palm_at_mouth,
+                face_hidden=c.face_hidden,
+            )
+            if c
+            else None,
+            burst=det.burst_until is not None and now < det.burst_until,
+            object_model=det.objects is not None,
+            hand_model=det.hands is not None,
+            recent=[
+                ActionEventOut(kind=e.kind, at=e.at, confidence=e.confidence, reason=e.reason)
+                for e in list(det.recent_actions)
+            ],
+        ),
     )
 
 
@@ -184,10 +247,10 @@ def vision_router(vision: Vision) -> APIRouter:
         detector_or_409()
         assert vision.detector is not None
         try:
-            y = vision.detector.calibrate_seated()
+            y, scale = vision.detector.calibrate_seated()
         except CalibrationError as exc:
             raise HTTPException(422, str(exc)) from exc
         vision.save()
-        return CalibrateOut(seated_shoulder_y=y)
+        return CalibrateOut(seated_shoulder_y=y, seated_scale=scale)
 
     return api

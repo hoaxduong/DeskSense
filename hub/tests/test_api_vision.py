@@ -72,7 +72,10 @@ def test_status_debug_view_pause_and_calibrate() -> None:
         clock.now += timedelta(minutes=11)
         assert client.get("/api/vision").json()["debug"] is None  # expired by itself
 
-        assert client.post("/api/vision/calibrate").json() == {"seated_shoulder_y": 0.55}
+        assert client.post("/api/vision/calibrate").json() == {
+            "seated_shoulder_y": 0.55,
+            "seated_scale": 0.2,
+        }
 
         body = client.patch("/api/vision", json={"paused": True}).json()
         assert body["paused"] is True

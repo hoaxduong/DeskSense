@@ -195,10 +195,88 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActionEventOut */
+        ActionEventOut: {
+            kind: components["schemas"]["ActionKind"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Confidence */
+            confidence: number;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ActionKind
+         * @enum {string}
+         */
+        ActionKind: "drink" | "stretch" | "exercise";
+        /**
+         * ActionOut
+         * @description Latest camera-detected action and what the hub did with it.
+         */
+        ActionOut: {
+            kind: components["schemas"]["ActionKind"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Confidence */
+            confidence: number;
+            confirmed: components["schemas"]["ReminderKind"] | null;
+            /** Counted */
+            counted: boolean;
+        };
+        /** ActionsOut */
+        ActionsOut: {
+            cues: components["schemas"]["CuesOut"] | null;
+            /** Burst */
+            burst: boolean;
+            /** Object Model */
+            object_model: boolean;
+            /** Hand Model */
+            hand_model: boolean;
+            /** Recent */
+            recent: components["schemas"]["ActionEventOut"][];
+        };
         /** CalibrateOut */
         CalibrateOut: {
             /** Seated Shoulder Y */
             seated_shoulder_y: number;
+            /** Seated Scale */
+            seated_scale: number;
+        };
+        /** CuesOut */
+        CuesOut: {
+            /** Hand At Mouth */
+            hand_at_mouth: boolean;
+            /** Container At Mouth */
+            container_at_mouth: boolean;
+            /** Arms Up */
+            arms_up: boolean;
+            /** Motion */
+            motion: number | null;
+            /** Palm At Mouth */
+            palm_at_mouth: boolean;
+            /** Face Hidden */
+            face_hidden: boolean;
+        };
+        /** DetectionOut */
+        DetectionOut: {
+            /** Label */
+            label: string;
+            /** Score */
+            score: number;
+            /** Box */
+            box: [
+                number,
+                number,
+                number,
+                number
+            ];
         };
         /** DeviceOut */
         DeviceOut: {
@@ -333,6 +411,7 @@ export interface components {
             /** Devices */
             devices: components["schemas"]["DeviceOut"][];
             thresholds: components["schemas"]["ThresholdsOut"];
+            last_action: components["schemas"]["ActionOut"] | null;
         };
         /** TelemetryPoint */
         TelemetryPoint: {
@@ -403,6 +482,8 @@ export interface components {
             keypoints: components["schemas"]["KeypointOut"][] | null;
             /** Pose Score */
             pose_score: number | null;
+            /** Detections */
+            detections: components["schemas"]["DetectionOut"][];
         };
         /** VisionOut */
         VisionOut: {
@@ -437,6 +518,8 @@ export interface components {
             candidate_since: string | null;
             /** Seated Shoulder Y */
             seated_shoulder_y: number | null;
+            /** Seated Scale */
+            seated_scale: number | null;
             /** Standing Rise */
             standing_rise: number | null;
             /** Min Confidence */
@@ -444,6 +527,7 @@ export interface components {
             /** Debug Until */
             debug_until: string | null;
             debug: components["schemas"]["VisionDebugOut"] | null;
+            actions: components["schemas"]["ActionsOut"] | null;
         };
     };
     responses: never;

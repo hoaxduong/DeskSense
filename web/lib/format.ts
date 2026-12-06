@@ -1,4 +1,11 @@
-import type { Presence, ReminderKind, ReminderStatus, Thresholds, UserResponse } from "./api"
+import type {
+  ActionKind,
+  Presence,
+  ReminderKind,
+  ReminderStatus,
+  Thresholds,
+  UserResponse,
+} from "./api"
 
 export const PRESENCE_LABEL: Record<Presence, string> = {
   sitting: "Đang ngồi",
@@ -20,6 +27,12 @@ export const KIND_LABEL: Record<ReminderKind, string> = {
   light_on: "Bật đèn",
   ventilate: "Thông gió",
   purifier_on: "Bật máy lọc không khí",
+}
+
+export const ACTION_KIND_LABEL: Record<ActionKind, string> = {
+  drink: "uống nước",
+  stretch: "vươn vai",
+  exercise: "vận động tại chỗ",
 }
 
 export const ACTION_LABEL: Record<UserResponse, string> = {
