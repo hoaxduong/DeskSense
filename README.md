@@ -176,7 +176,7 @@ make fw-build      # build firmware ESP32
 - [x] Backup online hằng ngày (systemd timer, giữ 14) + trước mỗi migration
 - [x] Lưu giữ: telemetry thô 30 ngày, lời nhắc/presence 365 ngày (dọn mỗi giờ)
 - [ ] Tổng hợp telemetry theo giờ (giữ 1 năm) + `GET /api/telemetry` đọc từ DB cho khoảng > 24 h
-- [ ] Đồng bộ backup ra ngoài Pi (NAS / R2 / máy khác) — hiện backup nằm cùng thẻ SD
+- [x] ~~Đồng bộ backup ra ngoài Pi~~ — quyết định: backup để trên Pi (`/var/lib/desksense/backups/`) là đủ
 - [ ] Thống kê: tỉ lệ Đã làm/Nhắc sau/Bỏ qua theo loại gợi ý → điều chỉnh ngưỡng/tần suất
 - [ ] (Tùy chọn) Tích hợp Home Assistant qua MQTT Discovery (dashboard chính: mục 7)
 - [ ] Export / xoá toàn bộ dữ liệu cá nhân
