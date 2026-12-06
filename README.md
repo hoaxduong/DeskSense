@@ -78,7 +78,7 @@ make fw-build      # build firmware ESP32
 - [x] PlatformIO skeleton cho ESP32
 - [x] CI GitHub Actions (hub: lint/type/test; firmware: build)
 - [x] `.editorconfig`, `.gitignore`, pre-commit config, Makefile
-- [x] ADR 0001–0004 (ADR, vision cục bộ, MQTT, Web UI)
+- [x] ADR 0001–0005 (ADR, vision cục bộ, MQTT, Web UI, MQTT từ xa qua tunnel)
 - [ ] Chọn LICENSE
 - [ ] Bật branch protection cho `main`, yêu cầu CI xanh trước khi merge
 - [ ] Commit `hub/uv.lock`; thêm Dependabot/Renovate cho pip + GitHub Actions
@@ -98,7 +98,10 @@ make fw-build      # build firmware ESP32
 - [ ] Kiểm tra hợp lệ (range, NaN, CRC), làm mượt (median/EMA), đánh dấu cảm biến lỗi
 - [ ] Hiệu chuẩn CO₂: bật/tắt ASC phù hợp, hoặc FRC ngoài trời ~420 ppm; warm-up PMS5003 ~30 s
 - [ ] Wi-Fi: provisioning (không hard-code), reconnect với backoff
-- [ ] MQTT: auth, LWT `status=offline`, publish telemetry theo [contract](docs/mqtt-topics.md)
+- [ ] MQTT bằng **ESP-MQTT** (không dùng PubSubClient): auth, LWT `status=offline`, publish telemetry theo [contract](docs/mqtt-topics.md)
+- [ ] Transport cấu hình bằng URI: `mqtt://` (LAN) hoặc `wss://mqtt.<domain>` (từ xa, [ADR 0005](docs/adr/0005-remote-esp32-mqtt-over-wss-named-tunnel.md)); verify TLS bằng certificate bundle
+- [ ] Keepalive ~30 s, reconnect exponential backoff + jitter, buffer telemetry khi mất kết nối, QoS 1 cho reminder/response
+- [ ] Đo độ trễ & tỉ lệ rớt kết nối qua tunnel so với LAN
 - [ ] Robot UI state machine: Idle → Hiển thị lời nhắc (lý do + 3 lựa chọn) → Xác nhận → Idle; hết TTL tự ẩn
 - [ ] Debounce nút, phản hồi âm thanh/hình ảnh nhẹ nhàng, chế độ im lặng
 - [ ] Hoạt động offline: vẫn hiển thị số đo cục bộ khi mất kết nối hub
@@ -108,7 +111,10 @@ make fw-build      # build firmware ESP32
 
 ### 3. Hạ tầng hub (Raspberry Pi)
 - [ ] Cài Raspberry Pi OS Lite 64-bit (Bookworm), SSH key-only, tắt password login, cập nhật tự động bảo mật
-- [ ] Mosquitto: user/password cho từng thiết bị, ACL theo topic, (TLS nếu ra ngoài LAN)
+- [ ] Mosquitto: user/password cho từng thiết bị, ACL theo topic; listener websockets `:9001` chỉ bind localhost
+- [ ] Domain trên Cloudflare + **Named Tunnel** `mqtt.<domain>` → `http://localhost:9001` (mẫu: `deploy/cloudflared/config.yml.example`)
+- [ ] `cloudflared` chạy bằng systemd, tự khởi động; theo dõi log/disconnect (thử `protocol: http2` nếu rớt nhiều)
+- [ ] Test end-to-end: ESP32 ở mạng khác (vd. 4G hotspot) publish qua `wss://` → hub nhận
 - [ ] Config typed từ env (`pydantic-settings`), validate lúc khởi động — mẫu: `hub/.env.example`
 - [ ] Logging có cấu trúc (JSON), log rotation (journald)
 - [ ] Triển khai bằng systemd (`deploy/systemd/desksense-hub.service`), user riêng, hardening
@@ -188,7 +194,9 @@ make fw-build      # build firmware ESP32
 ### 9. Bảo mật & quyền riêng tư
 - [ ] Threat model ngắn (camera, MQTT, OTA, SSH)
 - [ ] Không có secret trong repo (secrets.h, .env đã ignore; thêm secret scanning trên CI)
-- [ ] MQTT ACL: mỗi ESP32 chỉ publish/subscribe topic của chính nó
+- [ ] MQTT ACL: mỗi ESP32 chỉ publish/subscribe topic của chính nó (bắt buộc vì broker reachable qua tunnel)
+- [ ] Giám sát/giới hạn đăng nhập MQTT thất bại; xoay vòng mật khẩu thiết bị; không bao giờ dùng Quick Tunnel cho MQTT/Web UI
+- [ ] Credentials của Cloudflare Tunnel chỉ nằm trên Pi (quyền root, không commit)
 - [ ] Firmware OTA có xác thực; cân nhắc Secure Boot + Flash Encryption cho ESP32
 - [ ] Firewall trên Pi (chỉ mở SSH + MQTT + Web UI trong LAN); truy cập từ xa qua Tailscale
 - [ ] Tài liệu privacy cho người dùng: thu thập gì, lưu ở đâu, tắt camera thế nào

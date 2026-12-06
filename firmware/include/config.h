@@ -8,6 +8,7 @@
 // Sampling / publishing
 #define DS_SENSOR_SAMPLE_MS 5000   // SCD4x periodic mode updates every ~5 s
 #define DS_TELEMETRY_PUBLISH_MS 30000
+#define DS_MQTT_KEEPALIVE_S 30      // keep short: tunnel/NAT may drop idle WebSockets
 
 // I2C pins (ESP32 DevKit defaults)
 #define DS_PIN_I2C_SDA 21

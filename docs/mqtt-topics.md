@@ -3,6 +3,16 @@
 Prefix: `desksense/v1/{device_id}/…` · Payload: JSON UTF-8 · Thời gian: ISO-8601 UTC.
 Mọi payload có trường `"schema": 1`.
 
+## Transport
+
+| Client | URI | Ghi chú |
+|---|---|---|
+| Hub (trên Pi) | `mqtt://localhost:1883` | |
+| ESP32 cùng LAN | `mqtt://desksense-hub.local:1883` | Ưu tiên khi có thể |
+| ESP32 khác mạng | `wss://mqtt.<domain>:443/` | Qua Named Cloudflare Tunnel → Mosquitto `:9001` websockets ([ADR 0005](adr/0005-remote-esp32-mqtt-over-wss-named-tunnel.md)) |
+
+Topic và payload giống hệt nhau trên mọi transport. Keepalive 30 s; client tự reconnect (backoff + jitter).
+
 | Topic | Hướng | QoS | Retain | Mô tả |
 |---|---|---|---|---|
 | `…/telemetry` | ESP32 → hub | 0 | no | Số đo môi trường |

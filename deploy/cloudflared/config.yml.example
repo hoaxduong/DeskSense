@@ -1,0 +1,18 @@
+# Named Cloudflare Tunnel for remote ESP32 nodes (ADR 0005).
+# Setup (on the Pi):
+#   cloudflared tunnel login
+#   cloudflared tunnel create desksense
+#   cloudflared tunnel route dns desksense mqtt.<your-domain>
+#   sudo cp config.yml /etc/cloudflared/config.yml && sudo cloudflared service install
+# Never commit the credentials JSON.
+tunnel: <TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<TUNNEL_UUID>.json
+
+# If idle WebSocket sessions drop repeatedly over QUIC, try: protocol: http2
+
+ingress:
+  # MQTT over WebSocket -> Mosquitto websockets listener
+  - hostname: mqtt.<your-domain>
+    service: http://localhost:9001
+  # Catch-all
+  - service: http_status:404
