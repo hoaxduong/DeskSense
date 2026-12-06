@@ -112,16 +112,25 @@ make fw-build      # build firmware ESP32
 - [ ] Unit test logic thuần (parse, smoothing) với `pio test -e native`
 
 ### 3. Hạ tầng hub (Raspberry Pi)
-- [ ] Cài Raspberry Pi OS Lite 64-bit (Bookworm), SSH key-only, tắt password login, cập nhật tự động bảo mật
-- [ ] Mosquitto: user/password cho từng thiết bị, ACL theo topic; listener websockets `:9001` chỉ bind localhost
-- [ ] Domain trên Cloudflare + **Named Tunnel** `mqtt.<domain>` → `http://localhost:9001` (mẫu: `deploy/cloudflared/config.yml.example`)
-- [ ] `cloudflared` chạy bằng systemd, tự khởi động; theo dõi log/disconnect (thử `protocol: http2` nếu rớt nhiều)
+> Pi hiện tại: `pi@192.168.50.158`, hostname `desksense` (`desksense.local`), Raspberry Pi OS Trixie 64-bit, Python 3.13.
+
+- [x] Raspberry Pi OS 64-bit (Trixie), SSH key-only, `PermitRootLogin no` (`/etc/ssh/sshd_config.d/99-desksense.conf`)
+- [x] Cập nhật bảo mật tự động (`unattended-upgrades`)
+- [x] Firewall `ufw`: chỉ cho LAN `192.168.50.0/24` vào 22, 1883, 8000, mDNS; tắt `rpcbind`
+- [x] journald persistent, giới hạn 200 MB / 1 tháng (giảm hao mòn thẻ SD)
+- [x] Mosquitto native: auth + ACL theo device (`deploy/mosquitto/desksense.conf`, `deploy/mosquitto/acl`), listener websockets `127.0.0.1:9001`; credentials sinh ngẫu nhiên tại `/etc/desksense/mqtt-credentials` (root 0600)
+- [x] User hệ thống `desksense` (nhóm `video`), thư mục `/opt/desksense`, `/var/lib/desksense`, `/etc/desksense/hub.env`
+- [x] uv + venv hub tại `/opt/desksense/hub/.venv`; systemd unit `desksense-hub` đã **enable** (chạy lúc boot; skeleton hiện chạy xong thoát `success`)
+- [x] `cloudflared` Named Tunnel (token, quản lý trên dashboard Cloudflare) chạy bằng systemd
+- [x] Cloudflare public hostname `desksense-mqtt.ptr0x.com` → `http://localhost:9001`; đã test MQTT over WSS end-to-end (CONNACK ~0.8 s, publish → hub ~75 ms, ACL chặn giả mạo qua tunnel)
+- [ ] Theo dõi log/disconnect của tunnel (thử `protocol: http2` nếu rớt nhiều)
+- [ ] Tailscale để truy cập SSH / Web UI từ xa (hiện firewall chỉ cho LAN)
 - [ ] Test end-to-end: ESP32 ở mạng khác (vd. 4G hotspot) publish qua `wss://` → hub nhận
 - [ ] Config typed từ env (`pydantic-settings`), validate lúc khởi động — mẫu: `hub/.env.example`
 - [ ] Logging có cấu trúc (JSON), log rotation (journald)
 - [ ] Triển khai bằng systemd (`deploy/systemd/desksense-hub.service`), user riêng, hardening
-- [ ] Script cài đặt/cập nhật (Ansible hoặc shell idempotent)
-- [ ] Đồng bộ thời gian (NTP) và múi giờ `Asia/Ho_Chi_Minh` cho quiet hours
+- [ ] Script cài đặt/cập nhật (Ansible hoặc shell idempotent) — ghi lại các bước đã làm tay ở trên; deploy code hiện bằng `rsync`
+- [x] Đồng bộ thời gian (NTP) và múi giờ `Asia/Ho_Chi_Minh` cho quiet hours
 - [ ] Giám sát nhiệt độ CPU Pi; giảm FPS khi quá nhiệt
 
 ### 4. Vision cục bộ (presence)
@@ -200,11 +209,12 @@ make fw-build      # build firmware ESP32
 ### 9. Bảo mật & quyền riêng tư
 - [ ] Threat model ngắn (camera, MQTT, OTA, SSH)
 - [ ] Không có secret trong repo (secrets.h, .env đã ignore; thêm secret scanning trên CI)
-- [ ] MQTT ACL: mỗi ESP32 chỉ publish/subscribe topic của chính nó (bắt buộc vì broker reachable qua tunnel)
+- [x] MQTT ACL: mỗi ESP32 chỉ publish/subscribe topic của chính nó (đã test: anonymous bị từ chối, giả mạo device khác bị chặn)
 - [ ] Giám sát/giới hạn đăng nhập MQTT thất bại; xoay vòng mật khẩu thiết bị; không bao giờ dùng Quick Tunnel cho MQTT/Web UI
 - [ ] Credentials của Cloudflare Tunnel chỉ nằm trên Pi (quyền root, không commit)
 - [ ] Firmware OTA có xác thực; cân nhắc Secure Boot + Flash Encryption cho ESP32
-- [ ] Firewall trên Pi (chỉ mở SSH + MQTT + Web UI trong LAN); truy cập từ xa qua Tailscale
+- [x] Firewall trên Pi (chỉ mở SSH + MQTT + Web UI trong LAN)
+- [ ] Truy cập từ xa qua Tailscale
 - [ ] Tài liệu privacy cho người dùng: thu thập gì, lưu ở đâu, tắt camera thế nào
 
 ### 10. Vận hành & phát hành

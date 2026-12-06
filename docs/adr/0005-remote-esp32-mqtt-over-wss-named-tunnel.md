@@ -21,7 +21,7 @@ Hub   ──mqtt://localhost:1883 (không đổi)
 - Mosquitto thêm listener `protocol websockets` cổng 9001, **chỉ bind localhost** — chỉ `cloudflared` truy cập được.
 - TLS kết thúc ở Cloudflare (chứng chỉ hợp lệ công khai) → ESP32 xác thực server bằng **certificate bundle** của ESP-IDF.
 - Firmware dùng **ESP-MQTT** (ESP-IDF, gọi được từ Arduino-ESP32), cấu hình bằng URI:
-  `mqtt://desksense-hub.local:1883` (cùng LAN) hoặc `wss://mqtt.<domain>:443/` (khác mạng). PubSubClient không hỗ trợ WebSocket → không dùng.
+  `mqtt://desksense.local:1883` (cùng LAN) hoặc `wss://mqtt.<domain>:443/` (khác mạng). PubSubClient không hỗ trợ WebSocket → không dùng.
 - Bảo mật lớp ứng dụng giữ nguyên/bắt buộc: user/password riêng từng thiết bị + **ACL** (broker giờ reachable từ Internet).
 - Độ bền kết nối: MQTT keepalive ngắn (~30 s), tự reconnect với exponential backoff + jitter, QoS 1 cho `status`/`cmd`,
   buffer telemetry cục bộ khi mất kết nối. Kết nối WebSocket dài có thể bị ngắt khi Cloudflare bảo trì — coi là bình thường.

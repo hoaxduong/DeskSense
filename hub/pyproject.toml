@@ -3,7 +3,7 @@ name = "desksense-hub"
 version = "0.1.0"
 description = "DeskSense hub: on-device presence detection + contextual reminder engine (Raspberry Pi 4)"
 readme = "README.md"
-# Raspberry Pi OS Bookworm ships Python 3.11
+# Pi runs Raspberry Pi OS Trixie (Python 3.13); keep 3.11 as the floor
 requires-python = ">=3.11"
 dependencies = [
   # Pinned/added as each module is implemented (see README checklist):
