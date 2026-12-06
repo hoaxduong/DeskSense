@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+
+# Secrets / local config
+.env
+*.local
+firmware/include/secrets.h
+
+# PlatformIO
+firmware/.pio/
+firmware/.vscode/
+
+# Data / models (never commit camera frames)
+data/
+*.tflite
+*.task
+*.onnx
+captures/
+
+# OS / editor
+.DS_Store
+.idea/
+
+# Mosquitto password file (generate locally)
+deploy/mosquitto/passwd

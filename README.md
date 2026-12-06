@@ -1,0 +1,176 @@
+# DeskSense
+
+Robot để bàn đưa ra **lời nhắc theo ngữ cảnh**. Camera xử lý **cục bộ** để nhận biết bạn đang
+ngồi, đứng, đã rời bàn hay **không đủ dữ liệu**. Kết hợp với CO₂, PM₂.₅ và ánh sáng, robot gợi ý
+nghỉ vận động, uống nước, bật đèn, thông gió hoặc bật máy lọc khi phù hợp. Mỗi lời nhắc kèm
+**lý do** và ba lựa chọn: **Đã làm / Nhắc sau / Bỏ qua**.
+
+## Kiến trúc tóm tắt
+
+| Thành phần | Phần cứng | Vai trò |
+|---|---|---|
+| `hub/` | Raspberry Pi 4 + webcam | Vision cục bộ, rules engine, MQTT broker, lưu trữ |
+| `firmware/` | ESP32 + cảm biến + robot UI | Đọc CO₂/PM₂.₅/lux, hiển thị lời nhắc, nhận phản hồi 3 nút |
+| `deploy/` | — | Mosquitto, systemd unit |
+| `docs/` | — | [Kiến trúc](docs/architecture.md), [MQTT contract](docs/mqtt-topics.md), [Phần cứng](docs/hardware.md), [ADR](docs/adr/) |
+
+Chi tiết: [docs/architecture.md](docs/architecture.md).
+
+## Cấu trúc repo
+
+```
+DeskSense/
+├── hub/                      # Python 3.11, uv, ruff, mypy --strict, pytest
+│   ├── src/desksense/
+│   │   ├── domain/models.py  # Presence, Reminder, UserResponse… (thuần, không I/O)
+│   │   ├── engine/rules.py   # Context -> gợi ý kèm lý do (đã có + test)
+│   │   ├── vision/           # camera + pose -> presence (TODO)
+│   │   ├── sensors/          # MQTT ingest + làm mượt (TODO)
+│   │   ├── notifier/         # publish lời nhắc tới robot (TODO)
+│   │   └── storage/          # SQLite: sự kiện, phản hồi (TODO)
+│   └── tests/
+├── firmware/                 # PlatformIO, Arduino-ESP32
+├── deploy/                   # docker-compose (Mosquitto), systemd
+├── docs/                     # kiến trúc, MQTT contract, phần cứng, ADR
+└── .github/workflows/        # CI cho hub và firmware
+```
+
+## Bắt đầu nhanh
+
+Yêu cầu: [uv](https://docs.astral.sh/uv/), [PlatformIO Core](https://platformio.org/install/cli), Docker (tùy chọn).
+
+```bash
+make help          # liệt kê lệnh
+make hub-sync      # cài deps dev cho hub
+make hub-test      # chạy unit test
+make hub-lint      # ruff + mypy
+make broker-up     # Mosquitto local (cần tạo deploy/mosquitto/passwd trước)
+
+cp firmware/include/secrets.h.example firmware/include/secrets.h
+make fw-build      # build firmware ESP32
+```
+
+## Quy tắc gợi ý ban đầu
+
+Định nghĩa trong `hub/src/desksense/engine/rules.py` (`Thresholds`). Chỉ nhắc khi người dùng **đang ở bàn**;
+`unknown` hoặc dữ liệu cảm biến cũ hơn 5 phút ⇒ im lặng.
+
+| Gợi ý | Điều kiện mặc định | Ưu tiên |
+|---|---|---|
+| Nghỉ vận động | Ngồi liên tục ≥ 50 phút | Trung bình |
+| Uống nước | ≥ 60 phút từ lần uống gần nhất | Thấp |
+| Thông gió | CO₂ ≥ 1000 ppm (≥ 1500 ⇒ cao) **và** PM₂.₅ không cao | Trung bình/Cao |
+| Bật máy lọc | PM₂.₅ ≥ 35 µg/m³ (thay cho thông gió) | Cao |
+| Bật đèn | Ánh sáng < 300 lux | Thấp |
+
+---
+
+## Checklist công việc
+
+> Đánh dấu `[x]` khi xong. Thứ tự theo giai đoạn; trong mỗi giai đoạn có thể làm song song.
+
+### 0. Nền tảng dự án
+- [x] Khởi tạo monorepo: `hub/`, `firmware/`, `deploy/`, `docs/`
+- [x] Tooling Python: uv, ruff, mypy strict, pytest + coverage
+- [x] PlatformIO skeleton cho ESP32
+- [x] CI GitHub Actions (hub: lint/type/test; firmware: build)
+- [x] `.editorconfig`, `.gitignore`, pre-commit config, Makefile
+- [x] ADR 0001–0003 (ADR, vision cục bộ, MQTT)
+- [ ] Chọn LICENSE
+- [ ] Bật branch protection cho `main`, yêu cầu CI xanh trước khi merge
+- [ ] Commit `hub/uv.lock`; thêm Dependabot/Renovate cho pip + GitHub Actions
+- [ ] Viết `CONTRIBUTING.md` (quy ước commit — Conventional Commits, quy trình PR)
+
+### 1. Phần cứng & BOM
+- [ ] Chốt BOM ([docs/hardware.md](docs/hardware.md)) → ADR: SCD41 vs khác, PMS5003 vs SPS30, BH1750 vs VEML7700
+- [ ] Chốt dạng robot: màn hình (TFT/OLED), 3 nút vật lý, buzzer, servo/LED biểu cảm (tùy chọn)
+- [ ] Sơ đồ nối dây (Fritzing/KiCad), kiểm tra mức điện áp 3.3 V/5 V (PMS5003 cần 5 V, logic 3.3 V)
+- [ ] Thiết kế nguồn: adapter riêng cho Pi, tách nguồn cho ESP32 + quạt PMS
+- [ ] Vị trí đặt cảm biến: PM₂.₅ có luồng khí, xa quạt tản nhiệt Pi; cảm biến lux không bị che
+- [ ] Vỏ robot (in 3D), có lỗ thông khí cho cảm biến, che/tắt camera vật lý
+- [ ] Đặt webcam: góc nhìn thân trên, thử với nhiều điều kiện ánh sáng
+
+### 2. Firmware ESP32
+- [ ] Driver cảm biến: SCD41 (periodic measurement), PMS5003/SPS30, BH1750/VEML7700 — pin version trong `platformio.ini`
+- [ ] Kiểm tra hợp lệ (range, NaN, CRC), làm mượt (median/EMA), đánh dấu cảm biến lỗi
+- [ ] Hiệu chuẩn CO₂: bật/tắt ASC phù hợp, hoặc FRC ngoài trời ~420 ppm; warm-up PMS5003 ~30 s
+- [ ] Wi-Fi: provisioning (không hard-code), reconnect với backoff
+- [ ] MQTT: auth, LWT `status=offline`, publish telemetry theo [contract](docs/mqtt-topics.md)
+- [ ] Robot UI state machine: Idle → Hiển thị lời nhắc (lý do + 3 lựa chọn) → Xác nhận → Idle; hết TTL tự ẩn
+- [ ] Debounce nút, phản hồi âm thanh/hình ảnh nhẹ nhàng, chế độ im lặng
+- [ ] Hoạt động offline: vẫn hiển thị số đo cục bộ khi mất kết nối hub
+- [ ] Watchdog, log qua Serial với mức độ, báo fw version
+- [ ] OTA update (ArduinoOTA hoặc HTTPS OTA có ký/kiểm tra)
+- [ ] Unit test logic thuần (parse, smoothing) với `pio test -e native`
+
+### 3. Hạ tầng hub (Raspberry Pi)
+- [ ] Cài Raspberry Pi OS Lite 64-bit (Bookworm), SSH key-only, tắt password login, cập nhật tự động bảo mật
+- [ ] Mosquitto: user/password cho từng thiết bị, ACL theo topic, (TLS nếu ra ngoài LAN)
+- [ ] Config typed từ env (`pydantic-settings`), validate lúc khởi động — mẫu: `hub/.env.example`
+- [ ] Logging có cấu trúc (JSON), log rotation (journald)
+- [ ] Triển khai bằng systemd (`deploy/systemd/desksense-hub.service`), user riêng, hardening
+- [ ] Script cài đặt/cập nhật (Ansible hoặc shell idempotent)
+- [ ] Đồng bộ thời gian (NTP) và múi giờ `Asia/Ho_Chi_Minh` cho quiet hours
+- [ ] Giám sát nhiệt độ CPU Pi; giảm FPS khi quá nhiệt
+
+### 4. Vision cục bộ (presence)
+- [ ] ADR chọn model: MediaPipe Pose vs MoveNet (TFLite) vs YOLO-pose — đo FPS/CPU/nhiệt trên Pi 4
+- [ ] Capture adapter (OpenCV/V4L2), FPS thấp (1–2 fps), độ phân giải nhỏ
+- [ ] Phân loại `sitting / standing / away` từ keypoints (tỉ lệ hông-gối, vị trí vai so với bàn…) + confidence
+- [ ] Trả về `unknown` khi: confidence thấp, quá tối, camera bị che/mất, nhiều người trong khung hình
+- [ ] Presence state machine: hysteresis/debounce (vd. cần N giây ổn định mới đổi trạng thái), tính `seated_minutes`
+- [ ] Đứng dậy ≥ X phút / rời bàn ⇒ reset bộ đếm ngồi
+- [ ] Bộ dữ liệu đánh giá (tự quay, có đồng ý, **không commit**) → đo precision/recall từng trạng thái
+- [ ] Privacy: frame chỉ trong RAM, không ghi đĩa/mạng; đèn báo camera; công tắc tạm dừng camera
+- [ ] Chế độ debug cục bộ (overlay keypoints) chỉ bật thủ công, có cảnh báo
+
+### 5. Rules engine & arbitration
+- [x] Domain model: `Presence`, `EnvReading`, `Context`, `Reminder`, `UserResponse`
+- [x] Rules thuần cho 5 loại gợi ý, mỗi gợi ý có lý do; không nhắc khi `away`/`unknown`/dữ liệu cũ
+- [x] Xử lý xung đột: PM₂.₅ cao ⇒ gợi ý máy lọc thay vì mở cửa thông gió
+- [ ] `EnvAggregator`: gộp telemetry, phát hiện dữ liệu cũ/cảm biến offline
+- [ ] Arbiter (có trạng thái): tối đa 1 lời nhắc đang hiển thị, cooldown theo loại, giới hạn số lần/giờ
+- [ ] Xử lý phản hồi: **Đã làm** ⇒ reset bộ đếm liên quan; **Nhắc sau** ⇒ nhắc lại sau N phút; **Bỏ qua** ⇒ cooldown dài
+- [ ] Thu hồi lời nhắc khi ngữ cảnh đổi (user rời bàn, CO₂ đã giảm)
+- [ ] Quiet hours / lịch làm việc / chế độ “tập trung” (Do Not Disturb)
+- [ ] Hysteresis cho ngưỡng môi trường (vd. bật ở 1000 ppm, chỉ hết khi < 900) để tránh nhắc lặp
+- [ ] Ngưỡng cấu hình được theo người dùng/phòng (file YAML/TOML), có validate
+- [ ] Gợi ý thiết bị đã bật (đèn/máy lọc đang chạy?) — tích hợp smart plug / Home Assistant (tùy chọn)
+- [ ] Đa ngôn ngữ cho `reason` (vi/en) — tách chuỗi khỏi code
+
+### 6. Lưu trữ & phản hồi người dùng
+- [ ] SQLite (WAL) + migrations: presence events, telemetry tổng hợp, reminders, responses
+- [ ] Chính sách lưu giữ dữ liệu (vd. raw telemetry 7 ngày, tổng hợp theo giờ 1 năm)
+- [ ] Thống kê: tỉ lệ Đã làm/Nhắc sau/Bỏ qua theo loại gợi ý → điều chỉnh ngưỡng/tần suất
+- [ ] (Tùy chọn) Dashboard local nhỏ (FastAPI + HTML) hoặc tích hợp Home Assistant/Grafana
+- [ ] Export / xoá toàn bộ dữ liệu cá nhân
+
+### 7. Kiểm thử & chất lượng
+- [x] Unit test rules engine
+- [ ] Test arbiter với thời gian giả lập (inject clock, không `sleep`)
+- [ ] Replay test: ghi lại chuỗi telemetry + presence (không ảnh) → chạy lại engine, so kết quả
+- [ ] Contract test cho payload MQTT (JSON Schema dùng chung hub ↔ firmware)
+- [ ] Integration test với Mosquitto trong Docker trên CI
+- [ ] Simulator ESP32 (script Python publish telemetry giả) để phát triển hub không cần phần cứng
+- [ ] Hardware-in-the-loop checklist thủ công trước mỗi release
+- [ ] Coverage gate trên CI (vd. ≥ 80% cho `domain/` + `engine/`)
+
+### 8. Bảo mật & quyền riêng tư
+- [ ] Threat model ngắn (camera, MQTT, OTA, SSH)
+- [ ] Không có secret trong repo (secrets.h, .env đã ignore; thêm secret scanning trên CI)
+- [ ] MQTT ACL: mỗi ESP32 chỉ publish/subscribe topic của chính nó
+- [ ] Firmware OTA có xác thực; cân nhắc Secure Boot + Flash Encryption cho ESP32
+- [ ] Firewall trên Pi (chỉ mở SSH + MQTT trong LAN)
+- [ ] Tài liệu privacy cho người dùng: thu thập gì, lưu ở đâu, tắt camera thế nào
+
+### 9. Vận hành & phát hành
+- [ ] Versioning SemVer + CHANGELOG, tag release cho hub và firmware
+- [ ] Build artifact firmware (`.bin`) trên CI khi tag
+- [ ] Health check: hub phát hiện ESP32 offline / camera lỗi và báo trên robot
+- [ ] Backup cấu hình + DB; quy trình khôi phục Pi từ thẻ SD mới
+- [ ] Hướng dẫn lắp đặt end-to-end cho người dùng (docs/setup.md)
+
+### 10. Thử nghiệm thực tế
+- [ ] Pilot 1–2 tuần với chính mình: ghi nhận nhắc sai/thừa, đo độ chính xác presence
+- [ ] Tinh chỉnh ngưỡng & tần suất dựa trên dữ liệu phản hồi
+- [ ] Đánh giá UX lời nhắc: lý do có dễ hiểu, có gây phiền không, thời điểm có hợp lý không
