@@ -154,7 +154,7 @@ make fw-build      # build firmware ESP32
 - [ ] Bộ dữ liệu đánh giá (tự quay, có đồng ý, **không commit**) → đo precision/recall từng trạng thái
 - [x] Privacy: frame chỉ trong RAM, không ghi đĩa/mạng; công tắc tạm dừng camera trên dashboard
 - [ ] Đèn báo camera (phần cứng)
-- [x] Debug trên dashboard: số liệu + ảnh trực tiếp (chỉ RAM, không lưu) + khung xương, bật thủ công, có cảnh báo, tự tắt sau 10 phút; nút hiệu chỉnh vai lúc ngồi
+- [x] Trang kỹ thuật `/vision/` (không liên kết từ dashboard): số liệu + ảnh trực tiếp (chỉ RAM, không lưu) + khung xương, bật thủ công, có cảnh báo, tự tắt sau 10 phút; nút hiệu chỉnh vai lúc ngồi
 
 ### 5. Rules engine & arbitration
 - [x] Domain model: `Presence`, `EnvReading`, `Context`, `Reminder`, `UserResponse`

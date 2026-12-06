@@ -18,7 +18,9 @@ Hub chạy Raspberry Pi 4 (4 GB), Debian 13 Trixie, **Python 3.13 aarch64**, web
 - Model tải bằng `make vision-model`, **ghim theo SHA-256**, không commit vào repo (`hub/models/`).
 - Ảnh được đóng khung vuông (letterbox, không méo) trước khi đưa vào model. Điểm pose là trung bình
   5 keypoint tốt nhất, vì camera ở bàn thường không thấy chân.
-- **Màn hình debug trên dashboard không có hình ảnh** (giữ đúng ADR 0002). Nó chỉ hiện số liệu:
+- Trạng thái camera, debug và hiệu chỉnh nằm ở **trang riêng `/vision/`**, không liên kết từ dashboard
+  (người dùng thường không cần biết).
+- **Màn hình debug không có hình ảnh** (giữ đúng ADR 0002). Nó chỉ hiện số liệu:
   nhãn từng khung hình, lý do, trạng thái sau bộ lọc, độ sáng, FPS, thời gian suy luận, nhiệt độ CPU.
   **Toạ độ khung xương** chỉ được gửi khi người dùng tự bật debug. Debug tự tắt sau 10 phút
   (`DESKSENSE_VISION_DEBUG_MINUTES`); nút Debug chuyển đỏ khi đang bật. Dashboard chỉ phục vụ trong LAN,

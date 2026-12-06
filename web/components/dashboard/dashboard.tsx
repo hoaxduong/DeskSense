@@ -8,7 +8,6 @@ import { EnvChart } from "@/components/dashboard/env-chart"
 import { HistoryCard } from "@/components/dashboard/history-card"
 import { PresenceCard } from "@/components/dashboard/presence-card"
 import { ReminderCard } from "@/components/dashboard/reminder-card"
-import { VisionCard } from "@/components/dashboard/vision-card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -122,8 +121,6 @@ export function Dashboard() {
             </div>
             <DevicesCard devices={state.devices} envStale={state.env.stale} />
           </div>
-
-          <VisionCard />
 
           <HistoryCard activeId={state.active_reminder?.id ?? null} />
         </>
