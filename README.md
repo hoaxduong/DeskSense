@@ -11,6 +11,7 @@ nghỉ vận động, uống nước, bật đèn, thông gió hoặc bật máy
 |---|---|---|
 | `hub/` | Raspberry Pi 4 + webcam | Vision cục bộ, rules engine, MQTT broker, lưu trữ |
 | `firmware/` | ESP32 + cảm biến + robot UI | Đọc CO₂/PM₂.₅/lux, hiển thị lời nhắc, nhận phản hồi 3 nút |
+| `web/` | Trình duyệt (LAN) | Dashboard realtime, lịch sử, cài đặt — vinext static export, hub phục vụ ([ADR 0004](docs/adr/0004-web-ui-vinext-static-export.md)) |
 | `deploy/` | — | Mosquitto, systemd unit |
 | `docs/` | — | [Kiến trúc](docs/architecture.md), [MQTT contract](docs/mqtt-topics.md), [Phần cứng](docs/hardware.md), [ADR](docs/adr/) |
 
@@ -27,9 +28,11 @@ DeskSense/
 │   │   ├── vision/           # camera + pose -> presence (TODO)
 │   │   ├── sensors/          # MQTT ingest + làm mượt (TODO)
 │   │   ├── notifier/         # publish lời nhắc tới robot (TODO)
+│   │   ├── api/              # FastAPI: /api/*, SSE, phục vụ web tĩnh (TODO)
 │   │   └── storage/          # SQLite: sự kiện, phản hồi (TODO)
 │   └── tests/
 ├── firmware/                 # PlatformIO, Arduino-ESP32
+├── web/                      # vinext (static export) — dashboard (TODO)
 ├── deploy/                   # docker-compose (Mosquitto), systemd
 ├── docs/                     # kiến trúc, MQTT contract, phần cứng, ADR
 └── .github/workflows/        # CI cho hub và firmware
@@ -75,7 +78,7 @@ make fw-build      # build firmware ESP32
 - [x] PlatformIO skeleton cho ESP32
 - [x] CI GitHub Actions (hub: lint/type/test; firmware: build)
 - [x] `.editorconfig`, `.gitignore`, pre-commit config, Makefile
-- [x] ADR 0001–0003 (ADR, vision cục bộ, MQTT)
+- [x] ADR 0001–0004 (ADR, vision cục bộ, MQTT, Web UI)
 - [ ] Chọn LICENSE
 - [ ] Bật branch protection cho `main`, yêu cầu CI xanh trước khi merge
 - [ ] Commit `hub/uv.lock`; thêm Dependabot/Renovate cho pip + GitHub Actions
@@ -142,35 +145,62 @@ make fw-build      # build firmware ESP32
 - [ ] SQLite (WAL) + migrations: presence events, telemetry tổng hợp, reminders, responses
 - [ ] Chính sách lưu giữ dữ liệu (vd. raw telemetry 7 ngày, tổng hợp theo giờ 1 năm)
 - [ ] Thống kê: tỉ lệ Đã làm/Nhắc sau/Bỏ qua theo loại gợi ý → điều chỉnh ngưỡng/tần suất
-- [ ] (Tùy chọn) Dashboard local nhỏ (FastAPI + HTML) hoặc tích hợp Home Assistant/Grafana
+- [ ] (Tùy chọn) Tích hợp Home Assistant qua MQTT Discovery (dashboard chính: mục 7)
 - [ ] Export / xoá toàn bộ dữ liệu cá nhân
 
-### 7. Kiểm thử & chất lượng
+### 7. Web UI (`web/` + `hub/api`) — [ADR 0004](docs/adr/0004-web-ui-vinext-static-export.md)
+**Backend (FastAPI trong hub)**
+- [ ] Module `hub/src/desksense/api/`: app FastAPI chạy chung event loop với hub (uvicorn)
+- [ ] Endpoint: `GET /api/state`, `GET /api/telemetry?range=`, `GET /api/reminders`, `POST /api/reminders/{id}/response`, `GET/PUT /api/settings`, `GET /api/devices`
+- [ ] SSE `/api/events`: presence, telemetry, reminder mới/thu hồi; heartbeat + client tự reconnect
+- [ ] Phục vụ `web/dist/client/` tại `/` (fallback 404 page, cache header cho assets có hash)
+- [ ] Auth: 1 tài khoản, mật khẩu băm (argon2), session cookie `HttpOnly`/`SameSite`, CSRF cho POST/PUT, rate-limit login
+- [ ] Sinh OpenAPI schema → TypeScript types cho `web/` (vd. `openapi-typescript`), kiểm tra lệch contract trên CI
+
+**Frontend (vinext static export)**
+- [ ] Khởi tạo `web/` (pnpm, TypeScript strict, ESLint, Prettier), `next.config` với `output: "export"`
+- [ ] Layout + điều hướng; responsive (điện thoại cũng xem được)
+- [ ] Dashboard: presence hiện tại, thời gian ngồi, thẻ CO₂/PM₂.₅/lux theo mức màu, biểu đồ 24 h (uPlot/Chart.js)
+- [ ] Lời nhắc đang hiển thị: lý do + 3 nút **Đã làm / Nhắc sau / Bỏ qua** (đồng bộ với robot)
+- [ ] Lịch sử: danh sách lời nhắc + phản hồi, thống kê tỉ lệ theo loại
+- [ ] Cài đặt: ngưỡng, quiet hours, chế độ tập trung, tạm dừng camera — validate phía client và server
+- [ ] Thiết bị: ESP32 online/offline, fw version, camera, nhiệt độ CPU Pi
+- [ ] Trạng thái mất kết nối SSE / dữ liệu cũ hiển thị rõ ràng
+- [ ] Accessibility cơ bản (tương phản, focus, không chỉ dựa vào màu) và i18n vi/en
+- [ ] (Tùy chọn) PWA: cài lên màn hình chính, thông báo trình duyệt
+
+**Build & deploy**
+- [ ] CI `web.yml`: lint, typecheck, build, upload artifact `dist/client`
+- [ ] Script deploy copy artifact lên Pi (`/opt/desksense/web`), không cài Node trên Pi
+- [ ] Dev: `make web-dev` (proxy `/api` tới hub local) + simulator telemetry để làm UI không cần phần cứng
+
+### 8. Kiểm thử & chất lượng
 - [x] Unit test rules engine
 - [ ] Test arbiter với thời gian giả lập (inject clock, không `sleep`)
 - [ ] Replay test: ghi lại chuỗi telemetry + presence (không ảnh) → chạy lại engine, so kết quả
 - [ ] Contract test cho payload MQTT (JSON Schema dùng chung hub ↔ firmware)
 - [ ] Integration test với Mosquitto trong Docker trên CI
+- [ ] API test (FastAPI TestClient) + E2E web cơ bản (Playwright) với hub chạy dữ liệu giả
 - [ ] Simulator ESP32 (script Python publish telemetry giả) để phát triển hub không cần phần cứng
 - [ ] Hardware-in-the-loop checklist thủ công trước mỗi release
 - [ ] Coverage gate trên CI (vd. ≥ 80% cho `domain/` + `engine/`)
 
-### 8. Bảo mật & quyền riêng tư
+### 9. Bảo mật & quyền riêng tư
 - [ ] Threat model ngắn (camera, MQTT, OTA, SSH)
 - [ ] Không có secret trong repo (secrets.h, .env đã ignore; thêm secret scanning trên CI)
 - [ ] MQTT ACL: mỗi ESP32 chỉ publish/subscribe topic của chính nó
 - [ ] Firmware OTA có xác thực; cân nhắc Secure Boot + Flash Encryption cho ESP32
-- [ ] Firewall trên Pi (chỉ mở SSH + MQTT trong LAN)
+- [ ] Firewall trên Pi (chỉ mở SSH + MQTT + Web UI trong LAN); truy cập từ xa qua Tailscale
 - [ ] Tài liệu privacy cho người dùng: thu thập gì, lưu ở đâu, tắt camera thế nào
 
-### 9. Vận hành & phát hành
+### 10. Vận hành & phát hành
 - [ ] Versioning SemVer + CHANGELOG, tag release cho hub và firmware
 - [ ] Build artifact firmware (`.bin`) trên CI khi tag
 - [ ] Health check: hub phát hiện ESP32 offline / camera lỗi và báo trên robot
 - [ ] Backup cấu hình + DB; quy trình khôi phục Pi từ thẻ SD mới
 - [ ] Hướng dẫn lắp đặt end-to-end cho người dùng (docs/setup.md)
 
-### 10. Thử nghiệm thực tế
+### 11. Thử nghiệm thực tế
 - [ ] Pilot 1–2 tuần với chính mình: ghi nhận nhắc sai/thừa, đo độ chính xác presence
 - [ ] Tinh chỉnh ngưỡng & tần suất dựa trên dữ liệu phản hồi
 - [ ] Đánh giá UX lời nhắc: lý do có dễ hiểu, có gây phiền không, thời điểm có hợp lý không

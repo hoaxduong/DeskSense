@@ -22,6 +22,8 @@
 4. **Rules engine** (`hub/src/desksense/engine/rules.py`): thuần, không I/O → danh sách gợi ý kèm lý do.
 5. **Arbiter**: chọn tối đa 1 lời nhắc, áp dụng cooldown / snooze / quiet hours / chống spam.
 6. **Robot**: hiển thị lý do + 3 lựa chọn, gửi phản hồi về hub → lưu và điều chỉnh lần sau.
+7. **Web UI**: FastAPI trong hub phục vụ frontend tĩnh (vinext static export) + `/api/*` + SSE realtime;
+   phản hồi lời nhắc từ web và từ robot đi chung một luồng. Xem [ADR 0004](adr/0004-web-ui-vinext-static-export.md).
 
 ## Nguyên tắc
 - **Privacy by design**: xử lý ảnh cục bộ, chỉ phát ra nhãn trạng thái.
