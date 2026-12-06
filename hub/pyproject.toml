@@ -6,10 +6,10 @@ readme = "README.md"
 # Pi runs Raspberry Pi OS Trixie (Python 3.13); keep 3.11 as the floor
 requires-python = ">=3.11"
 dependencies = [
-  # Pinned/added as each module is implemented (see README checklist):
-  # "paho-mqtt",          # MQTT client (sensor ingest, reminder publish)
-  # "pydantic-settings",  # typed config from env
-  # "structlog",          # structured logging
+  "fastapi>=0.115",          # HTTP API + SSE for the web dashboard
+  "paho-mqtt>=2.1,<3",       # MQTT ingest from ESP32 sensor nodes
+  "pydantic-settings>=2.6",  # typed config from env
+  "uvicorn>=0.32",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +28,7 @@ dev = [
   "pytest-cov>=5",
   "ruff>=0.6",
   "mypy>=1.11",
+  "httpx2>=2.18.0",
 ]
 
 [build-system]

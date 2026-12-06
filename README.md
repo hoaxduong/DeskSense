@@ -28,21 +28,24 @@ DeskSense/
 │   │   ├── domain/models.py  # Presence, Reminder, UserResponse… (thuần, không I/O)
 │   │   ├── engine/rules.py   # Context -> gợi ý kèm lý do (đã có + test)
 │   │   ├── vision/           # camera + pose -> presence (TODO)
-│   │   ├── sensors/          # MQTT ingest + làm mượt (TODO)
-│   │   ├── notifier/         # đẩy lời nhắc/trạng thái tới dashboard qua SSE (TODO)
-│   │   ├── api/              # FastAPI: /api/*, SSE, phục vụ web tĩnh (TODO)
+│   │   ├── sensors/          # MQTT ingest + EnvAggregator
+│   │   ├── engine/arbiter.py # chọn lời nhắc: 1 lúc 1 cái, cooldown, snooze, khoảng nghỉ
+│   │   ├── service.py        # Hub: nguồn sự thật duy nhất, phát sự kiện SSE
+│   │   ├── api/              # FastAPI: /api/*, SSE /api/events, phục vụ web tĩnh
 │   │   └── storage/          # SQLite: sự kiện, phản hồi (TODO)
 │   └── tests/
 ├── firmware/                 # PlatformIO, Arduino-ESP32 — sensor node
-├── web/                      # vinext (static export) — dashboard (TODO)
+├── web/                      # vinext (static export) + shadcn/ui — dashboard
 ├── deploy/                   # docker-compose (Mosquitto), systemd
 ├── docs/                     # kiến trúc, MQTT contract, phần cứng, ADR
-└── .github/workflows/        # CI cho hub và firmware
+└── .github/workflows/        # CI cho hub, web và firmware
 ```
 
 ## Bắt đầu nhanh
 
-Yêu cầu: [uv](https://docs.astral.sh/uv/), [PlatformIO Core](https://platformio.org/install/cli), Docker (tùy chọn).
+Yêu cầu: [uv](https://docs.astral.sh/uv/), Node.js ≥ 22 + pnpm, [PlatformIO Core](https://platformio.org/install/cli), Docker (tùy chọn).
+
+**Dashboard:** `http://desksense.local:8000` (LAN) · `https://desksense.ptr0x.com` (qua Cloudflare Tunnel). API docs: `/api/docs`.
 
 ```bash
 make help          # liệt kê lệnh
@@ -50,6 +53,11 @@ make hub-sync      # cài deps dev cho hub
 make hub-test      # chạy unit test
 make hub-lint      # ruff + mypy
 make broker-up     # Mosquitto local (cần tạo deploy/mosquitto/passwd trước)
+
+make web-install   # cài deps dashboard
+make web-dev       # dashboard dev (HUB_URL=http://desksense.local:8000 để dùng hub trên Pi)
+make api-types     # sinh lại web/lib/api-types.ts khi đổi API của hub
+make deploy-pi     # build dashboard + rsync hub/web lên Pi + restart service
 
 cp firmware/include/secrets.h.example firmware/include/secrets.h
 make fw-build      # build firmware ESP32
@@ -148,11 +156,12 @@ make fw-build      # build firmware ESP32
 - [x] Domain model: `Presence`, `EnvReading`, `Context`, `Reminder`, `UserResponse`
 - [x] Rules thuần cho 5 loại gợi ý, mỗi gợi ý có lý do; không nhắc khi `away`/`unknown`/dữ liệu cũ
 - [x] Xử lý xung đột: PM₂.₅ cao ⇒ gợi ý máy lọc thay vì mở cửa thông gió
-- [ ] `EnvAggregator`: gộp telemetry, phát hiện dữ liệu cũ/cảm biến offline
-- [ ] Arbiter (có trạng thái, chỉ sống trên Pi): tối đa 1 lời nhắc đang hoạt động, cooldown theo loại, giới hạn số lần/giờ
-- [ ] Lưu lời nhắc đang hoạt động vào SQLite → khôi phục sau khi hub restart; nhiều tab dashboard thấy cùng một trạng thái
-- [ ] Xử lý phản hồi: **Đã làm** ⇒ reset bộ đếm liên quan; **Nhắc sau** ⇒ nhắc lại sau N phút; **Bỏ qua** ⇒ cooldown dài
-- [ ] Thu hồi lời nhắc khi ngữ cảnh đổi (user rời bàn, CO₂ đã giảm) → phát sự kiện SSE `reminder.cleared`
+- [x] `EnvAggregator`: gộp telemetry, loại giá trị ngoài dải vật lý, phát hiện dữ liệu cũ (> 5 phút)
+- [x] Arbiter (có trạng thái, chỉ sống trên Pi): tối đa 1 lời nhắc đang hoạt động, cooldown theo loại, khoảng nghỉ 2 phút giữa hai lời nhắc
+- [ ] Giới hạn số lời nhắc/giờ; lời nhắc ưu tiên cao có được chen ngang lời nhắc đang hiện không?
+- [ ] **Hiện chỉ lưu trong RAM (restart là mất)** → lưu lời nhắc đang hoạt động vào SQLite → khôi phục sau khi hub restart; nhiều tab dashboard thấy cùng một trạng thái
+- [x] Xử lý phản hồi: **Đã làm** ⇒ reset bộ đếm (ngồi/uống nước), cooldown 30 phút; **Nhắc sau** ⇒ 10 phút; **Bỏ qua** ⇒ 60 phút
+- [x] Thu hồi lời nhắc khi ngữ cảnh đổi (user rời bàn, CO₂ đã giảm, dữ liệu cũ) → trạng thái `cleared`, đẩy qua SSE
 - [ ] Quiet hours / lịch làm việc / chế độ “tập trung” (Do Not Disturb)
 - [ ] Hysteresis cho ngưỡng môi trường (vd. bật ở 1000 ppm, chỉ hết khi < 900) để tránh nhắc lặp
 - [ ] Ngưỡng cấu hình được theo người dùng/phòng (file YAML/TOML), có validate
@@ -168,40 +177,49 @@ make fw-build      # build firmware ESP32
 
 ### 7. Web UI (`web/` + `hub/api`) — [ADR 0004](docs/adr/0004-web-ui-vinext-static-export.md)
 **Backend (FastAPI trong hub)**
-- [ ] Module `hub/src/desksense/api/`: app FastAPI chạy chung event loop với hub (uvicorn)
-- [ ] Endpoint: `GET /api/state`, `GET /api/telemetry?range=`, `GET /api/reminders`, `POST /api/reminders/{id}/response`, `GET/PUT /api/settings`, `GET /api/devices`
-- [ ] SSE `/api/events`: presence, telemetry, `reminder.created` / `reminder.cleared`; heartbeat, `Last-Event-ID` để không mất sự kiện khi reconnect
-- [ ] `POST /api/reminders/{id}/response` idempotent (bấm trùng / nhiều tab chỉ ghi nhận 1 lần, lần sau trả 409)
-- [ ] Phục vụ `web/dist/client/` tại `/` (fallback 404 page, cache header cho assets có hash)
-- [ ] Auth: 1 tài khoản, mật khẩu băm (argon2), session cookie `HttpOnly`/`SameSite`, CSRF cho POST/PUT, rate-limit login
-- [ ] Sinh OpenAPI schema → TypeScript types cho `web/` (vd. `openapi-typescript`), kiểm tra lệch contract trên CI
+- [x] Module `hub/src/desksense/api/`: app FastAPI chạy chung event loop với hub (uvicorn), MQTT ingest qua paho thread → event loop
+- [x] Endpoint: `GET /api/state`, `GET /api/telemetry?minutes=`, `GET /api/reminders`, `POST /api/reminders/{id}/response`, `PUT /api/presence` (thủ công, tạm thời), `GET /api/health`
+- [ ] `GET/PUT /api/settings` (ngưỡng, quiet hours) + trang Cài đặt
+- [x] SSE `/api/events`: sự kiện `state` (snapshot đầy đủ — reconnect là có ngay trạng thái mới, không cần replay) + `telemetry`; heartbeat 15 s
+- [x] `POST /api/reminders/{id}/response` idempotent (bấm trùng / nhiều tab chỉ ghi nhận 1 lần, lần sau trả 409)
+- [x] Phục vụ `web/dist/client/` tại `/`
+- [ ] Cache header dài hạn cho assets có hash (`/_next/static`)
+- [x] `desksense.ptr0x.com` được bảo vệ bằng Cloudflare Access (team `ptr0x.cloudflareaccess.com`, email OTP) — đã test: chưa đăng nhập ⇒ 302 tới trang login
+- [ ] Hub kiểm tra JWT `Cf-Access-Jwt-Assertion` (chữ ký + `aud`) cho request qua tunnel — lớp bảo vệ thứ hai
+- [ ] Auth cho truy cập LAN (hoặc chấp nhận LAN là vùng tin cậy — ghi vào ADR)
+- [x] Sinh OpenAPI schema → TypeScript types cho `web/` (`make api-types`), CI kiểm tra lệch contract
 
 **Frontend (vinext static export)**
-- [ ] Khởi tạo `web/` (pnpm, TypeScript strict, ESLint, Prettier), `next.config` với `output: "export"`
-- [ ] Layout + điều hướng; responsive (điện thoại cũng xem được)
-- [ ] Dashboard: presence hiện tại, thời gian ngồi, thẻ CO₂/PM₂.₅/lux theo mức màu, biểu đồ 24 h (uPlot/Chart.js)
-- [ ] **Lời nhắc (tính năng chính)**: banner/modal nổi bật với lý do + 3 nút **Đã làm / Nhắc sau / Bỏ qua**; tự ẩn khi bị thu hồi
-- [ ] Âm báo nhẹ (tắt được) + Notification API của trình duyệt khi tab không được focus
+- [x] Khởi tạo `web/` (vinext, pnpm, TypeScript strict, shadcn/ui radix-nova, Tailwind v4), `output: "export"`, font Inter có subset tiếng Việt (self-host)
+- [ ] ESLint + Prettier
+- [x] Layout responsive (1 trang dashboard)
+- [x] Dashboard: presence, thời gian ngồi / từ lần uống nước, thẻ CO₂/PM₂.₅/lux/nhiệt-ẩm theo mức màu, biểu đồ 3 h (shadcn chart/recharts) có đường ngưỡng
+- [x] **Lời nhắc (tính năng chính)**: thẻ nổi bật với lý do + 3 nút **Đã làm / Nhắc sau / Bỏ qua**; tự ẩn khi bị thu hồi
+- [x] Âm báo nhẹ (tắt được) + Notification API của trình duyệt khi tab không được focus (Notification chỉ chạy trên HTTPS/localhost → dùng `desksense.ptr0x.com`)
 - [ ] Chế độ kiosk: trang toàn màn hình cho màn hình gắn Pi (chữ lớn, cảm ứng), Chromium `--kiosk` tự khởi động
-- [ ] Lịch sử: danh sách lời nhắc + phản hồi, thống kê tỉ lệ theo loại
+- [x] Lịch sử: 20 lời nhắc gần nhất + kết quả
+- [ ] Thống kê tỉ lệ Đã làm/Nhắc sau/Bỏ qua theo loại
 - [ ] Cài đặt: ngưỡng, quiet hours, chế độ tập trung, tạm dừng camera — validate phía client và server
-- [ ] Thiết bị: ESP32 online/offline, fw version, camera, nhiệt độ CPU Pi
-- [ ] Trạng thái mất kết nối SSE / dữ liệu cũ hiển thị rõ ràng
+- [x] Thiết bị: ESP32 online/offline, fw, RSSI, trạng thái từng cảm biến
+- [ ] Tình trạng camera, nhiệt độ CPU Pi
+- [x] Trạng thái mất kết nối SSE / dữ liệu cũ hiển thị rõ ràng
 - [ ] Accessibility cơ bản (tương phản, focus, không chỉ dựa vào màu) và i18n vi/en
 - [ ] (Tùy chọn) PWA + Web Push để nhận lời nhắc trên điện thoại khi không mở dashboard
 
 **Build & deploy**
-- [ ] CI `web.yml`: lint, typecheck, build, upload artifact `dist/client`
-- [ ] Script deploy copy artifact lên Pi (`/opt/desksense/web`), không cài Node trên Pi
-- [ ] Dev: `make web-dev` (proxy `/api` tới hub local) + simulator telemetry để làm UI không cần phần cứng
+- [x] CI `web.yml`: kiểm tra contract OpenAPI, typecheck, build, upload artifact `dist/client`
+- [x] `make deploy-pi`: build local, rsync hub + `/opt/desksense/web`, restart service; Pi không cài Node
+- [x] Dev: `make web-dev` (proxy `/api` tới hub, `HUB_URL=` để trỏ Pi)
+- [ ] Script simulator telemetry (hiện giả lập bằng `mosquitto_pub` thủ công)
 
 ### 8. Kiểm thử & chất lượng
 - [x] Unit test rules engine
-- [ ] Test arbiter với thời gian giả lập (inject clock, không `sleep`)
+- [x] Test arbiter với thời gian giả lập (inject clock, không `sleep`)
 - [ ] Replay test: ghi lại chuỗi telemetry + presence (không ảnh) → chạy lại engine, so kết quả
 - [ ] Contract test cho payload MQTT `telemetry`/`status` (JSON Schema dùng chung hub ↔ firmware)
 - [ ] Integration test với Mosquitto trong Docker trên CI
-- [ ] API test (FastAPI TestClient) + E2E web cơ bản (Playwright) với hub chạy dữ liệu giả
+- [x] API test (FastAPI TestClient): luồng telemetry → presence → lời nhắc → phản hồi → 409
+- [ ] E2E web cơ bản (Playwright) với hub chạy dữ liệu giả
 - [ ] Simulator ESP32 (script Python publish telemetry giả) để phát triển hub không cần phần cứng
 - [ ] Hardware-in-the-loop checklist thủ công trước mỗi release
 - [ ] Coverage gate trên CI (vd. ≥ 80% cho `domain/` + `engine/`)
