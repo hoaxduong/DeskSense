@@ -12,6 +12,8 @@ export type Presence = Schemas["PresenceOut"]["state"]
 export type UserResponse = Schemas["ResponseIn"]["action"]
 export type Device = Schemas["DeviceOut"]
 export type Thresholds = Schemas["ThresholdsOut"]
+export type Vision = Schemas["VisionOut"]
+export type VisionControl = Schemas["VisionControlIn"]
 
 export class ApiError extends Error {
   constructor(
@@ -42,6 +44,11 @@ export const api = {
     }),
   setPresence: (state: Presence) =>
     request<State>("/api/presence", { method: "PUT", body: JSON.stringify({ state }) }),
+  vision: () => request<Vision>("/api/vision"),
+  controlVision: (body: VisionControl) =>
+    request<Vision>("/api/vision", { method: "PATCH", body: JSON.stringify(body) }),
+  calibrateVision: () =>
+    request<{ seated_shoulder_y: number }>("/api/vision/calibrate", { method: "POST" }),
 }
 
 export const EVENTS_URL = "/api/events"

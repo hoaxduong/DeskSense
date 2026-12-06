@@ -4,6 +4,47 @@
  */
 
 export interface paths {
+    "/api/vision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vision */
+        get: operations["get_vision_api_vision_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Vision
+         * @description Pause/resume the camera, switch the debug view on/off.
+         */
+        patch: operations["patch_vision_api_vision_patch"];
+        trace?: never;
+    };
+    "/api/vision/calibrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Calibrate
+         * @description Take the current shoulder height as the seated baseline (sit normally first).
+         */
+        post: operations["calibrate_api_vision_calibrate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -99,7 +140,7 @@ export interface paths {
         get?: never;
         /**
          * Put Presence
-         * @description Manual presence until on-device vision is implemented.
+         * @description Manual presence (when vision is off, or to override it until the next change).
          */
         put: operations["put_presence_api_presence_put"];
         post?: never;
@@ -134,6 +175,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** CalibrateOut */
+        CalibrateOut: {
+            /** Seated Shoulder Y */
+            seated_shoulder_y: number;
+        };
         /** DeviceOut */
         DeviceOut: {
             /** Device Id */
@@ -172,6 +218,23 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** KeypointOut */
+        KeypointOut: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Score */
+            score: number;
+        };
+        /** ObservationOut */
+        ObservationOut: {
+            presence: components["schemas"]["Presence"];
+            /** Confidence */
+            confidence: number;
+            /** Reason */
+            reason: string;
         };
         /**
          * Presence
@@ -304,6 +367,64 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VisionControlIn */
+        VisionControlIn: {
+            /** Paused */
+            paused?: boolean | null;
+            /** Debug */
+            debug?: boolean | null;
+        };
+        /**
+         * VisionDebugOut
+         * @description Only present while debug mode is on.
+         */
+        VisionDebugOut: {
+            /** Keypoints */
+            keypoints: components["schemas"]["KeypointOut"][] | null;
+            /** Pose Score */
+            pose_score: number | null;
+        };
+        /** VisionOut */
+        VisionOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /** Paused */
+            paused: boolean;
+            /** Fps Target */
+            fps_target: number | null;
+            /** Fps Actual */
+            fps_actual: number | null;
+            /** Capture Ms */
+            capture_ms: number | null;
+            /** Inference Ms */
+            inference_ms: number | null;
+            /** Cpu Temp C */
+            cpu_temp_c: number | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Brightness Mean */
+            brightness_mean: number | null;
+            /** Brightness Std */
+            brightness_std: number | null;
+            observation: components["schemas"]["ObservationOut"] | null;
+            filtered: components["schemas"]["Presence"] | null;
+            candidate: components["schemas"]["Presence"] | null;
+            /** Candidate Since */
+            candidate_since: string | null;
+            /** Seated Shoulder Y */
+            seated_shoulder_y: number | null;
+            /** Standing Rise */
+            standing_rise: number | null;
+            /** Min Confidence */
+            min_confidence: number | null;
+            /** Debug Until */
+            debug_until: string | null;
+            debug: components["schemas"]["VisionDebugOut"] | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -313,6 +434,100 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_vision_api_vision_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisionOut"];
+                };
+            };
+        };
+    };
+    patch_vision_api_vision_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisionControlIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisionOut"];
+                };
+            };
+            /** @description Vision is disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calibrate_api_vision_calibrate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrateOut"];
+                };
+            };
+            /** @description Vision is disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No usable pose */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;

@@ -1,11 +1,22 @@
-.PHONY: help hub-sync hub-lint hub-test hub-run fw-build fw-upload fw-monitor broker-up broker-down \
+.PHONY: help hub-sync hub-lint hub-test hub-run vision-model fw-build fw-upload fw-monitor broker-up broker-down \
 	web-install web-dev web-build api-types deploy-pi db-upgrade db-status db-revision db-history
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
 
-hub-sync: ## Install hub dependencies (dev)
-	cd hub && uv sync
+hub-sync: ## Install hub dependencies (dev, incl. vision)
+	cd hub && uv sync --extra vision
+
+# MoveNet SinglePose Lightning int8 (ADR 0008). Pinned by checksum; not committed (hub/models/).
+VISION_MODEL := hub/models/movenet_singlepose_lightning_int8.tflite
+VISION_MODEL_URL := https://tfhub.dev/google/lite-model/movenet/singlepose/lightning/tflite/int8/4?lite-format=tflite
+VISION_MODEL_SHA256 := cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105
+
+vision-model: ## Download the pose model into hub/models/ (checksum verified)
+	@mkdir -p hub/models
+	@test -f $(VISION_MODEL) || curl -fsSL -o $(VISION_MODEL).part '$(VISION_MODEL_URL)' && \
+	  { test ! -f $(VISION_MODEL).part || mv $(VISION_MODEL).part $(VISION_MODEL); }
+	@echo "$(VISION_MODEL_SHA256)  $(VISION_MODEL)" | shasum -a 256 -c -
 
 hub-lint: ## Lint + format check + type check hub
 	cd hub && uv run ruff check . && uv run ruff format --check . && uv run mypy src
@@ -53,10 +64,10 @@ api-types: ## Regenerate web/lib/api-types.ts from the hub OpenAPI schema
 	# openapi-typescript 7 needs the TypeScript 5 JS API (the project uses TS 7 native)
 	cd web && npx -y -p typescript@5 -p openapi-typescript@7 openapi-typescript lib/openapi.json -o lib/api-types.ts
 
-deploy-pi: web-build ## Rsync hub + dashboard to the Pi, sync deps, restart service
+deploy-pi: web-build vision-model ## Rsync hub + dashboard to the Pi, sync deps, restart service
 	rsync -az --delete --exclude .venv --exclude '__pycache__' --exclude '.*_cache' --exclude .coverage --exclude var hub deploy $(PI):/opt/desksense/
 	rsync -az --delete web/dist/client/ $(PI):/opt/desksense/web/
-	ssh $(PI) 'cd /opt/desksense/hub && ~/.local/bin/uv sync --locked --no-dev --python /usr/bin/python3 -q && sudo systemctl restart desksense-hub'
+	ssh $(PI) 'cd /opt/desksense/hub && ~/.local/bin/uv sync --locked --no-dev --extra vision --python /usr/bin/python3 -q && sudo systemctl restart desksense-hub'
 
 fw-build: ## Build ESP32 firmware
 	cd firmware && pio run

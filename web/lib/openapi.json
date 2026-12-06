@@ -5,6 +5,98 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/vision": {
+      "get": {
+        "tags": [
+          "vision"
+        ],
+        "summary": "Get Vision",
+        "operationId": "get_vision_api_vision_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "vision"
+        ],
+        "summary": "Patch Vision",
+        "description": "Pause/resume the camera, switch the debug view on/off.",
+        "operationId": "patch_vision_api_vision_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisionControlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Vision is disabled"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vision/calibrate": {
+      "post": {
+        "tags": [
+          "vision"
+        ],
+        "summary": "Calibrate",
+        "description": "Take the current shoulder height as the seated baseline (sit normally first).",
+        "operationId": "calibrate_api_vision_calibrate_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrateOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Vision is disabled"
+          },
+          "422": {
+            "description": "No usable pose"
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -192,7 +284,7 @@
     "/api/presence": {
       "put": {
         "summary": "Put Presence",
-        "description": "Manual presence until on-device vision is implemented.",
+        "description": "Manual presence (when vision is off, or to override it until the next change).",
         "operationId": "put_presence_api_presence_put",
         "requestBody": {
           "content": {
@@ -265,6 +357,19 @@
   },
   "components": {
     "schemas": {
+      "CalibrateOut": {
+        "properties": {
+          "seated_shoulder_y": {
+            "type": "number",
+            "title": "Seated Shoulder Y"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seated_shoulder_y"
+        ],
+        "title": "CalibrateOut"
+      },
       "DeviceOut": {
         "properties": {
           "device_id": {
@@ -426,6 +531,51 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "KeypointOut": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "score"
+        ],
+        "title": "KeypointOut"
+      },
+      "ObservationOut": {
+        "properties": {
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "presence",
+          "confidence",
+          "reason"
+        ],
+        "title": "ObservationOut"
       },
       "Presence": {
         "type": "string",
@@ -800,6 +950,308 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VisionControlIn": {
+        "properties": {
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
+          },
+          "debug": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debug"
+          }
+        },
+        "type": "object",
+        "title": "VisionControlIn"
+      },
+      "VisionDebugOut": {
+        "properties": {
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KeypointOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
+          },
+          "pose_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keypoints",
+          "pose_score"
+        ],
+        "title": "VisionDebugOut",
+        "description": "Only present while debug mode is on."
+      },
+      "VisionOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          },
+          "fps_target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps Target"
+          },
+          "fps_actual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps Actual"
+          },
+          "capture_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Ms"
+          },
+          "inference_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inference Ms"
+          },
+          "cpu_temp_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp C"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "brightness_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brightness Mean"
+          },
+          "brightness_std": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brightness Std"
+          },
+          "observation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObservationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filtered": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Presence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Presence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Since"
+          },
+          "seated_shoulder_y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seated Shoulder Y"
+          },
+          "standing_rise": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standing Rise"
+          },
+          "min_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Confidence"
+          },
+          "debug_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debug Until"
+          },
+          "debug": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisionDebugOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "status",
+          "error",
+          "paused",
+          "fps_target",
+          "fps_actual",
+          "capture_ms",
+          "inference_ms",
+          "cpu_temp_c",
+          "updated_at",
+          "brightness_mean",
+          "brightness_std",
+          "observation",
+          "filtered",
+          "candidate",
+          "candidate_since",
+          "seated_shoulder_y",
+          "standing_rise",
+          "min_confidence",
+          "debug_until",
+          "debug"
+        ],
+        "title": "VisionOut"
       }
     }
   }

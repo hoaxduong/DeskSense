@@ -24,11 +24,15 @@ from desksense.api.schemas import (
     state_out,
     telemetry_point,
 )
+from desksense.api.vision import vision_router
 from desksense.config import Settings
 from desksense.db.store import Store
+from desksense.domain.models import Presence
 from desksense.engine.arbiter import ReminderNotActiveError
 from desksense.sensors.mqtt_ingest import MqttIngest
 from desksense.service import Hub, Retention
+from desksense.vision.detector import PresenceDetector
+from desksense.vision.runtime import Vision, build_detector
 
 log = logging.getLogger(__name__)
 
@@ -48,13 +52,38 @@ def build_hub(settings: Settings) -> Hub:
     )
 
 
-def create_app(settings: Settings | None = None, hub: Hub | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    hub: Hub | None = None,
+    detector: PresenceDetector | None = None,
+) -> FastAPI:
+    """`detector` is for tests (driven by hand, not started); otherwise it is built from
+    settings when vision is enabled, and its thread runs for the app's lifetime."""
     settings = settings or Settings()
     hub = hub or build_hub(settings)
+    loop_ref: list[asyncio.AbstractEventLoop] = []
+
+    def report_presence(presence: Presence) -> None:
+        # Called from the vision thread (or the loop itself): marshal onto the event loop.
+        if loop_ref:
+            loop_ref[0].call_soon_threadsafe(hub.set_presence, presence, "vision")
+
+    owned, setup_error = False, None
+    if detector is None and settings.vision_enabled:
+        try:
+            detector, owned = build_detector(settings, report_presence), True
+        except Exception as exc:
+            log.exception("Vision disabled: setup failed")
+            setup_error = str(exc)
+    vision = Vision(hub, detector, timedelta(minutes=settings.vision_debug_minutes), setup_error)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        loop_ref.append(asyncio.get_running_loop())
         hub.restore()
+        vision.restore()
+        if owned and detector is not None:
+            detector.start()
         ingest: MqttIngest | None = None
         if settings.mqtt_enabled:
             ingest = MqttIngest(settings, asyncio.get_running_loop(), hub.on_mqtt)
@@ -63,6 +92,8 @@ def create_app(settings: Settings | None = None, hub: Hub | None = None) -> Fast
         try:
             yield
         finally:
+            if owned and detector is not None:
+                await asyncio.to_thread(detector.stop)
             ticker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ticker
@@ -80,7 +111,8 @@ def create_app(settings: Settings | None = None, hub: Hub | None = None) -> Fast
         redoc_url=None,
     )
     app.state.hub = hub
-    app.include_router(_api_router(hub))
+    app.state.vision = vision
+    app.include_router(_api_router(hub, vision))
 
     if settings.web_dir is not None:
         if settings.web_dir.is_dir():
@@ -91,8 +123,9 @@ def create_app(settings: Settings | None = None, hub: Hub | None = None) -> Fast
     return app
 
 
-def _api_router(hub: Hub) -> APIRouter:
+def _api_router(hub: Hub, vision: Vision) -> APIRouter:
     api = APIRouter(prefix="/api")
+    api.include_router(vision_router(vision))
 
     @api.get("/health")
     def health() -> dict[str, str]:
@@ -123,7 +156,7 @@ def _api_router(hub: Hub) -> APIRouter:
 
     @api.put("/presence")
     def put_presence(body: PresenceIn) -> StateOut:
-        """Manual presence until on-device vision is implemented."""
+        """Manual presence (when vision is off, or to override it until the next change)."""
         hub.set_presence(body.state, source="manual")
         return state_out(hub)
 

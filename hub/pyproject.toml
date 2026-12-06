@@ -16,9 +16,11 @@ dependencies = [
 
 [project.optional-dependencies]
 # Heavy, Pi-specific deps kept optional so CI / dev laptops stay light.
+# MoveNet Lightning on LiteRT (ADR 0008). Install on the Pi with `uv sync --extra vision`.
 vision = [
-  # "opencv-python-headless",
-  # "mediapipe",   # or tflite-runtime + MoveNet; decide in ADR
+  "ai-edge-litert>=2.0",
+  "numpy>=2.0",
+  "opencv-python-headless>=4.10",
 ]
 
 [project.scripts]
@@ -53,6 +55,10 @@ ignore = ["PLR2004"]  # magic numbers are fine in tests / thresholds
 python_version = "3.11"
 strict = true
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["ai_edge_litert.*"]  # ships no type information
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

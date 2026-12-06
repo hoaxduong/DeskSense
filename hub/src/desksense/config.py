@@ -31,6 +31,17 @@ class Settings(BaseSettings):
     # After a restart shorter than this (deploy, crash), presence is restored instead of UNKNOWN.
     presence_restore_seconds: int = 300
 
+    # On-device vision (ADR 0002, 0008). Needs `uv sync --extra vision` and the model file.
+    vision_enabled: bool = False
+    vision_device: str = "/dev/video0"  # or a camera index such as "0"
+    vision_fps: float = 1.0
+    vision_width: int = 640
+    vision_height: int = 480
+    vision_model_path: Path = Path("models/movenet_singlepose_lightning_int8.tflite")
+    vision_threads: int = 2
+    # The debug view (keypoints on the dashboard) switches itself off after this long.
+    vision_debug_minutes: int = 10
+
     tick_seconds: float = 10.0
     log_level: str = "INFO"
     timezone: str = "Asia/Ho_Chi_Minh"

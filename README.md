@@ -27,7 +27,7 @@ DeskSense/
 │   ├── src/desksense/
 │   │   ├── domain/models.py  # Presence, Reminder, UserResponse… (thuần, không I/O)
 │   │   ├── engine/rules.py   # Context -> gợi ý kèm lý do (đã có + test)
-│   │   ├── vision/           # camera + pose -> presence (TODO)
+│   │   ├── vision/           # camera + pose -> presence (lõi xong; chưa có adapter camera/model)
 │   │   ├── sensors/          # MQTT ingest + EnvAggregator
 │   │   ├── engine/arbiter.py # chọn lời nhắc: 1 lúc 1 cái, cooldown, snooze, khoảng nghỉ
 │   │   ├── service.py        # Hub: nguồn sự thật duy nhất, phát sự kiện SSE
@@ -144,15 +144,17 @@ make fw-build      # build firmware ESP32
 - [ ] Giám sát nhiệt độ CPU Pi; giảm FPS khi quá nhiệt
 
 ### 4. Vision cục bộ (presence)
-- [ ] ADR chọn model: MediaPipe Pose vs MoveNet (TFLite) vs YOLO-pose — đo FPS/CPU/nhiệt trên Pi 4
-- [ ] Capture adapter (OpenCV/V4L2), FPS thấp (1–2 fps), độ phân giải nhỏ
-- [ ] Phân loại `sitting / standing / away` từ keypoints (tỉ lệ hông-gối, vị trí vai so với bàn…) + confidence
-- [ ] Trả về `unknown` khi: confidence thấp, quá tối, camera bị che/mất, nhiều người trong khung hình
-- [ ] Presence state machine: hysteresis/debounce (vd. cần N giây ổn định mới đổi trạng thái), tính `seated_minutes`
+- [x] ADR chọn model: MoveNet Lightning int8 trên LiteRT ([ADR 0008](docs/adr/0008-movenet-litert-pose-and-debug-view.md)); trên Pi 4 ~35 ms/khung, 1 fps
+- [x] Capture adapter (OpenCV/V4L2) 640×480 @ 1 fps, tự mở lại khi rút/cắm camera
+- [x] Khung pipeline `FrameSource → PoseEstimator → classify → PresenceFilter` (`hub/src/desksense/vision/`), keypoints COCO-17
+- [ ] Phân loại `sitting / standing / away` từ keypoints — đã có heuristic (vai so với đường ngồi chuẩn, đùi thẳng đứng), **ngưỡng tạm**, cần hiệu chỉnh trên dữ liệu thật (tỉ lệ hông-gối, vị trí vai so với bàn…) + confidence
+- [x] Trả về `unknown` khi: confidence thấp, quá tối, camera bị che/mất, nhiều người trong khung hình
+- [x] Presence state machine: hysteresis/debounce (vd. cần N giây ổn định mới đổi trạng thái), tính `seated_minutes`
 - [ ] Đứng dậy ≥ X phút / rời bàn ⇒ reset bộ đếm ngồi
 - [ ] Bộ dữ liệu đánh giá (tự quay, có đồng ý, **không commit**) → đo precision/recall từng trạng thái
-- [ ] Privacy: frame chỉ trong RAM, không ghi đĩa/mạng; đèn báo camera; công tắc tạm dừng camera
-- [ ] Chế độ debug cục bộ (overlay keypoints) chỉ bật thủ công, có cảnh báo
+- [x] Privacy: frame chỉ trong RAM, không ghi đĩa/mạng; công tắc tạm dừng camera trên dashboard
+- [ ] Đèn báo camera (phần cứng)
+- [x] Debug trên dashboard: số liệu + ảnh trực tiếp (chỉ RAM, không lưu) + khung xương, bật thủ công, có cảnh báo, tự tắt sau 10 phút; nút hiệu chỉnh vai lúc ngồi
 
 ### 5. Rules engine & arbitration
 - [x] Domain model: `Presence`, `EnvReading`, `Context`, `Reminder`, `UserResponse`

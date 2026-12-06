@@ -41,3 +41,6 @@ deploy/mosquitto/passwd
 hub/var/
 *.db-wal
 *.db-shm
+
+# Pose model: downloaded by `make vision-model`, checksum-pinned
+hub/models/
