@@ -69,6 +69,27 @@
         }
       }
     },
+    "/api/vision/frame.jpg": {
+      "get": {
+        "tags": [
+          "vision"
+        ],
+        "summary": "Frame",
+        "description": "Latest camera frame, only while debug mode is on. Served from RAM, never cached.",
+        "operationId": "frame_api_vision_frame_jpg_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "404": {
+            "description": "No preview"
+          }
+        }
+      }
+    },
     "/api/vision/calibrate": {
       "post": {
         "tags": [
