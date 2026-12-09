@@ -1,0 +1,6 @@
+usd-core
+numpy
+scipy
+pillow
+pygltflib
+pyfqmr

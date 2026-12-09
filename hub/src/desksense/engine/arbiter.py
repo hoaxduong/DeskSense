@@ -49,6 +49,16 @@ class ArbiterPolicy:
     history_size: int = 200
 
 
+# Demo (virtual room): remind again almost at once; only long enough for the room to
+# react after "Đã làm" so the same reminder does not bounce straight back.
+DEMO_POLICY = ArbiterPolicy(
+    snooze=timedelta(seconds=15),
+    done_cooldown=timedelta(seconds=15),
+    dismiss_cooldown=timedelta(seconds=15),
+    min_gap=timedelta(0),
+)
+
+
 @dataclass(slots=True)
 class ReminderRecord:
     reminder: Reminder
@@ -71,6 +81,12 @@ class Arbiter:
 
     def __post_init__(self) -> None:
         self._history = deque(maxlen=self.policy.history_size)
+
+    def use_policy(self, policy: ArbiterPolicy) -> None:
+        """Switch timing (normal <-> demo). Blocks from the old policy no longer apply."""
+        self.policy = policy
+        self._blocked_until.clear()
+        self._quiet_until = None
 
     # ---- persistence hooks ---------------------------------------------
     def drain_changes(self) -> list[ReminderRecord]:

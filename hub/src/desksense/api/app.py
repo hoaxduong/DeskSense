@@ -14,10 +14,23 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 
 from desksense import __version__
+from desksense.api.autopilot import Autopilot
+from desksense.api.devices import (
+    DeviceCommands,
+    actuate_simulated,
+    auto_switch,
+    devices_router,
+    suggest,
+    switch_on,
+)
 from desksense.api.schemas import (
+    AutoDevicesIn,
+    DemoAutoIn,
+    DemoIn,
     PresenceIn,
     ReminderOut,
     ResponseIn,
+    SensorSourceIn,
     StateOut,
     TelemetryPoint,
     reminder_out,
@@ -27,10 +40,10 @@ from desksense.api.schemas import (
 from desksense.api.vision import vision_router
 from desksense.config import Settings
 from desksense.db.store import Store
-from desksense.domain.models import Presence
+from desksense.domain.models import Presence, UserResponse
 from desksense.engine.arbiter import ReminderNotActiveError
 from desksense.sensors.mqtt_ingest import MqttIngest
-from desksense.service import Hub, Retention
+from desksense.service import DemoModeOffError, Hub, Retention
 from desksense.vision.actions import ActionEvent
 from desksense.vision.detector import PresenceDetector
 from desksense.vision.runtime import Vision, build_detector
@@ -51,6 +64,7 @@ def build_hub(settings: Settings) -> Hub:
             presence_restore=timedelta(seconds=settings.presence_restore_seconds),
         ),
         min_drink_confidence=settings.vision_min_drink_confidence,
+        sensor_source=settings.sensor_source,
     )
 
 
@@ -66,6 +80,9 @@ def create_app(
     loop_ref: list[asyncio.AbstractEventLoop] = []
     vision, owned = _setup_vision(settings, hub, detector, loop_ref)
     detector = vision.detector
+    commands = DeviceCommands()
+    autopilot = Autopilot(hub, commands)
+    hub.auto_handler = auto_switch(hub, commands)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -78,15 +95,19 @@ def create_app(
         if settings.mqtt_enabled:
             ingest = MqttIngest(settings, asyncio.get_running_loop(), hub.on_mqtt)
             ingest.start()
+            commands.sink = ingest.publish_cmd
         ticker = asyncio.create_task(hub.run(settings.tick_seconds))
+        autopilot_task = asyncio.create_task(autopilot.run())
         try:
             yield
         finally:
             if owned and detector is not None:
                 await asyncio.to_thread(detector.stop)
             ticker.cancel()
+            autopilot_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ticker
+            commands.sink = None
             if ingest:
                 ingest.stop()
             if hub.store:
@@ -102,7 +123,8 @@ def create_app(
     )
     app.state.hub = hub
     app.state.vision = vision
-    app.include_router(_api_router(hub, vision))
+    app.state.commands = commands
+    app.include_router(_api_router(hub, vision, commands))
 
     if settings.web_dir is not None:
         if settings.web_dir.is_dir():
@@ -141,9 +163,11 @@ def _setup_vision(
     return Vision(hub, detector, debug_for, setup_error), owned
 
 
-def _api_router(hub: Hub, vision: Vision) -> APIRouter:
+def _api_router(hub: Hub, vision: Vision, commands: DeviceCommands) -> APIRouter:
     api = APIRouter(prefix="/api")
     api.include_router(vision_router(vision))
+    api.include_router(devices_router(hub, commands))
+    api.include_router(_demo_router(hub))
 
     @api.get("/health")
     def health() -> dict[str, str]:
@@ -164,12 +188,23 @@ def _api_router(hub: Hub, vision: Vision) -> APIRouter:
 
     @api.post("/reminders/{reminder_id}/response", responses={409: {"description": "Not active"}})
     def post_response(reminder_id: str, body: ResponseIn) -> ReminderOut:
+        active = hub.arbiter.active
+        suggestion = (
+            suggest(hub, active.reminder.kind)
+            if body.use_suggestion and active and active.reminder.id == reminder_id
+            else None
+        )
         try:
             record = hub.respond(reminder_id, body.action)
         except ReminderNotActiveError as exc:
             raise HTTPException(
                 409, "Reminder is not active (already answered or cleared)"
             ) from exc
+        if body.action is UserResponse.DONE:
+            if suggestion is not None:
+                switch_on(commands, suggestion)
+            else:
+                actuate_simulated(hub, commands, record.reminder.kind)
         return reminder_out(record)
 
     @api.put("/presence")
@@ -199,3 +234,40 @@ def _api_router(hub: Hub, vision: Vision) -> APIRouter:
             hub.unsubscribe(queue)
 
     return api
+
+
+def _demo_router(hub: Hub) -> APIRouter:
+    """Sensor source switch and demo controls (scenarios, random events)."""
+    demo = APIRouter()
+
+    @demo.put("/sensor-source")
+    def put_sensor_source(body: SensorSourceIn) -> StateOut:
+        """`real`: physical sensors; `sim`: the virtual room (demo, reminders repeat fast)."""
+        hub.set_sensor_source(body.source)
+        return state_out(hub)
+
+    @demo.put("/auto-devices")
+    def put_auto_devices(body: AutoDevicesIn) -> StateOut:
+        """Switch matching appliances on by themselves instead of asking (any sensor source)."""
+        hub.set_auto_devices(body.on)
+        return state_out(hub)
+
+    @demo.put("/demo/auto")
+    def put_demo_auto(body: DemoAutoIn) -> StateOut:
+        """Random demo events on/off (they only run in sim mode)."""
+        hub.set_demo_auto(body.on)
+        return state_out(hub)
+
+    @demo.post("/demo", responses={409: {"description": "Not in demo (sim) mode"}})
+    def post_demo(body: DemoIn) -> StateOut:
+        """Demo mode: `sit_long` / `thirsty` push the timers past the move / hydrate
+        thresholds, `reset` restarts them, `drink` / `stretch` act as a camera detection."""
+        try:
+            hub.demo(body.scenario)
+        except DemoModeOffError as exc:
+            raise HTTPException(
+                409, "Switch to the virtual room (sensor source sim) first"
+            ) from exc
+        return state_out(hub)
+
+    return demo

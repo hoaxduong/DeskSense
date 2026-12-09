@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from desksense.domain.models import EnvReading
 
@@ -50,11 +50,23 @@ class DeviceInfo:
     rssi: int | None = None
     sensors: dict[str, str] = field(default_factory=dict)
     last_seen: datetime | None = None
+    # Virtual sensor (desksense.sim): accepts sim commands and reports its simulated
+    # appliances. In memory only: the device's retained status restores it after a restart.
+    simulated: bool = False
+    actuators: dict[str, bool] = field(default_factory=dict)
+
+
+SensorSource = Literal["real", "sim"]
 
 
 @dataclass
 class EnvAggregator:
+    """Latest readings. Every sample is kept, but only those from devices of the selected
+    source count: `real` = physical sensors, `sim` = virtual rooms (desksense.sim), so a
+    demo never mixes with the real desk."""
+
     max_age: timedelta = timedelta(minutes=5)
+    source: SensorSource = "real"
     retention: timedelta = timedelta(hours=24)
     samples: deque[TelemetrySample] = field(default_factory=lambda: deque(maxlen=20_000))
     devices: dict[str, DeviceInfo] = field(default_factory=dict)
@@ -90,6 +102,12 @@ class EnvAggregator:
             device.rssi = payload["rssi"]
         if isinstance(payload.get("sensors"), dict):
             device.sensors = {str(k): str(v) for k, v in payload["sensors"].items()}
+        if payload.get("sim") is True:
+            device.simulated = True
+        if isinstance(payload.get("actuators"), dict):
+            device.actuators = {
+                str(k): v for k, v in payload["actuators"].items() if isinstance(v, bool)
+            }
         device.last_seen = now
         return device
 
@@ -99,8 +117,16 @@ class EnvAggregator:
         for device in devices:
             self.devices.setdefault(device.device_id, device)
 
+    def accepts(self, device_id: str) -> bool:
+        device = self.devices.get(device_id)
+        simulated = device is not None and device.simulated
+        return simulated == (self.source == "sim")
+
     def latest(self) -> TelemetrySample | None:
-        return self.samples[-1] if self.samples else None
+        for s in reversed(self.samples):
+            if self.accepts(s.device_id):
+                return s
+        return None
 
     def reading(self) -> EnvReading | None:
         """Latest environment snapshot for the rules engine (staleness is checked there)."""
@@ -108,7 +134,11 @@ class EnvAggregator:
         if s is None:
             return None
         return EnvReading(
-            measured_at=s.received_at, co2_ppm=s.co2_ppm, pm25_ugm3=s.pm25_ugm3, lux=s.lux
+            measured_at=s.received_at,
+            co2_ppm=s.co2_ppm,
+            pm25_ugm3=s.pm25_ugm3,
+            lux=s.lux,
+            temp_c=s.temp_c,
         )
 
     def is_stale(self, now: datetime) -> bool:
@@ -116,7 +146,7 @@ class EnvAggregator:
         return s is None or now - s.received_at > self.max_age
 
     def history(self, since: datetime) -> list[TelemetrySample]:
-        return [s for s in self.samples if s.received_at >= since]
+        return [s for s in self.samples if s.received_at >= since and self.accepts(s.device_id)]
 
     def _prune(self, now: datetime) -> None:
         cutoff = now - self.retention

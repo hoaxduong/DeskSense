@@ -47,6 +47,13 @@ class MqttIngest:
         self._client.connect_async(self._settings.mqtt_host, self._settings.mqtt_port, keepalive=30)
         self._client.loop_start()
 
+    def publish_cmd(self, device_id: str, payload: dict[str, Any]) -> bool:
+        """Hub -> device command on `desksense/v1/<device_id>/cmd` (QoS 1, not retained)."""
+        info = self._client.publish(
+            f"desksense/v1/{device_id}/cmd", json.dumps(payload), qos=1, retain=False
+        )
+        return info.rc == mqtt.MQTT_ERR_SUCCESS
+
     def stop(self) -> None:
         self._client.disconnect()
         self._client.loop_stop()

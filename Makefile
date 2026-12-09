@@ -1,5 +1,5 @@
 .PHONY: help hub-sync hub-lint hub-test hub-run vision-model fw-build fw-upload fw-monitor broker-up broker-down \
-	web-install web-dev web-build api-types deploy-pi db-upgrade db-status db-revision db-history
+	web-install web-dev web-build api-types deploy-pi room-assets sim-run db-upgrade db-status db-revision db-history
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -71,6 +71,12 @@ web-dev: ## Dashboard dev server (HUB_URL=http://desksense.local:8000 to use the
 
 web-build: ## Build dashboard (static export -> web/dist/client)
 	cd web && $(PNPM) build
+
+room-assets: ## Fetch NVIDIA SimReady models and convert them to web/public/models/*.glb
+	cd tools/simready && uv run --no-project --with-requirements requirements.txt python build.py --out ../../web/public/models
+
+sim-run: ## Run the virtual sensor (simulated room over MQTT; DESKSENSE_SIM_* settings)
+	cd hub && uv run python -m desksense.sim
 
 api-types: ## Regenerate web/lib/api-types.ts from the hub OpenAPI schema
 	cd hub && uv run python -m desksense.api.openapi > ../web/lib/openapi.json

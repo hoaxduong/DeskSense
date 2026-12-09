@@ -29,6 +29,7 @@ class ReminderKind(StrEnum):
     LIGHT_ON = "light_on"  # bật đèn
     VENTILATE = "ventilate"  # thông gió
     PURIFIER_ON = "purifier_on"  # bật máy lọc không khí
+    COOL_ON = "cool_on"  # bật điều hoà
 
 
 class Priority(IntEnum):
@@ -51,6 +52,7 @@ class EnvReading:
     co2_ppm: float | None = None
     pm25_ugm3: float | None = None
     lux: float | None = None
+    temp_c: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

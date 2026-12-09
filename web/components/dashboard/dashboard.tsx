@@ -1,6 +1,6 @@
 "use client"
 
-import { Camera, ChevronRight, CloudOff } from "lucide-react"
+import { BellRing, Camera, ChevronRight, CloudOff } from "lucide-react"
 
 import { DevicesCard } from "@/components/dashboard/devices-card"
 import { EnvChart } from "@/components/dashboard/env-chart"
@@ -10,14 +10,17 @@ import { PresenceCard } from "@/components/dashboard/presence-card"
 import { ReminderCard } from "@/components/dashboard/reminder-card"
 import { WorkspaceCard } from "@/components/dashboard/workspace-card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useActionToasts } from "@/hooks/use-action-toasts"
 import { useAdvancedMode } from "@/hooks/use-advanced-mode"
 import { TELEMETRY_WINDOW_MIN, useHub } from "@/hooks/use-hub"
+import { useAutoActionToast } from "@/hooks/use-auto-action-toast"
 import { useReminderAlerts } from "@/hooks/use-reminder-alerts"
 import type { State } from "@/lib/api"
 import { co2Level, luxLevel, pm25Level } from "@/lib/format"
+import { applySuggestion } from "@/lib/reminder-actions"
 
 /** What the hero says when there is no reminder: a one-line read of the room. */
 function calmSummary(state: State): { title: string; message: string } {
@@ -43,6 +46,27 @@ function calmSummary(state: State): { title: string; message: string } {
     title: "Chưa cần làm gì",
     message: `${text.charAt(0).toUpperCase()}${text.slice(1)}, nhưng chưa đến mức cần xử lý.`,
   }
+}
+
+function NotifyPrompt({ alerts }: { alerts: ReturnType<typeof useReminderAlerts> }) {
+  if (!alerts.showPrompt) return null
+  return (
+    <Alert>
+      <BellRing />
+      <AlertTitle>Bật thông báo để không bỏ lỡ lời nhắc</AlertTitle>
+      <AlertDescription>
+        <p>Khi bạn đang dùng ứng dụng khác, DeskSense sẽ báo bằng thông báo của máy.</p>
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" onClick={alerts.requestPermission}>
+            Bật thông báo
+          </Button>
+          <Button size="sm" variant="ghost" onClick={alerts.dismissPrompt}>
+            Để sau
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  )
 }
 
 function SensorNotice({ state }: { state: State }) {
@@ -82,7 +106,8 @@ function VisionLink() {
 
 export function Dashboard() {
   const { state, telemetry, connected } = useHub()
-  const alerts = useReminderAlerts(state?.active_reminder)
+  const alerts = useReminderAlerts(state?.active_reminder, applySuggestion)
+  useAutoActionToast(state?.auto_action)
   const [advanced, setAdvanced] = useAdvancedMode()
   useActionToasts(state ? state.last_action : undefined)
 
@@ -114,12 +139,21 @@ export function Dashboard() {
             calmMessage={calm.message}
           />
 
+          <NotifyPrompt alerts={alerts} />
           <SensorNotice state={state} />
 
           <div className="grid gap-4 md:grid-cols-2">
             <PresenceCard state={state} advanced={advanced} />
             <WorkspaceCard state={state} advanced={advanced} />
           </div>
+
+          <DevicesCard
+            devices={state.devices}
+            envStale={state.env.stale}
+            advanced={advanced}
+            source={state.sensor_source}
+            autoDevices={state.auto_devices}
+          />
 
           {advanced && (
             <section className="space-y-4">
@@ -129,10 +163,7 @@ export function Dashboard() {
                 thresholds={state.thresholds}
                 windowMinutes={TELEMETRY_WINDOW_MIN}
               />
-              <div className="grid items-start gap-4 md:grid-cols-2">
-                <DevicesCard devices={state.devices} envStale={state.env.stale} />
-                <VisionLink />
-              </div>
+              <VisionLink />
             </section>
           )}
 

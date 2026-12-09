@@ -1,6 +1,6 @@
 "use client"
 
-import { Bell, Settings, SlidersHorizontal, Volume2 } from "lucide-react"
+import { Bell, Box, Settings, SlidersHorizontal, Volume2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -138,6 +138,12 @@ export function Header({
             )}
           </div>
         )}
+        <Button variant="outline" size="sm" asChild>
+          <a href="/room/">
+            <Box />
+            Phòng 3D
+          </a>
+        </Button>
         <SettingsMenu alerts={alerts} advanced={advanced} onAdvancedChange={onAdvancedChange} />
       </div>
     </header>

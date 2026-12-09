@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +13,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DESKSENSE_", env_file=".env", extra="ignore")
 
     device_id: str = "desk-01"
+    # Where readings come from until changed on the dashboard (then saved in the database):
+    # "real" = physical sensors, "sim" = virtual room (python -m desksense.sim).
+    sensor_source: Literal["real", "sim"] = "real"
 
     mqtt_host: str = "localhost"
     mqtt_port: int = 1883

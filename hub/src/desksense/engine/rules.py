@@ -33,6 +33,7 @@ class Thresholds:
     co2_high_ppm: float = 1500
     pm25_purifier_ugm3: float = 35
     min_lux: float = 300
+    hot_c: float = 30
     env_max_age: timedelta = timedelta(minutes=5)
 
 
@@ -107,6 +108,16 @@ def _environment(ctx: Context, th: Thresholds) -> list[Reminder]:
                 kind=ReminderKind.VENTILATE,
                 reason=f"CO₂ đang ở {env.co2_ppm:.0f} ppm (ngưỡng {th.co2_ventilate_ppm:.0f}).",
                 priority=Priority.HIGH if high else Priority.MEDIUM,
+                created_at=ctx.now,
+            )
+        )
+
+    if env.temp_c is not None and env.temp_c >= th.hot_c:
+        out.append(
+            Reminder(
+                kind=ReminderKind.COOL_ON,
+                reason=f"Phòng đang {env.temp_c:.1f}°C (ngưỡng {th.hot_c:.0f}°C).",
+                priority=Priority.MEDIUM,
                 created_at=ctx.now,
             )
         )

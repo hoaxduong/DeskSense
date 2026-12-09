@@ -16,9 +16,9 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from desksense.domain.models import Context, Presence, ReminderKind, UserResponse
-from desksense.engine.arbiter import Arbiter, ReminderRecord
+from desksense.engine.arbiter import DEMO_POLICY, Arbiter, ReminderRecord
 from desksense.engine.rules import Thresholds, evaluate
-from desksense.sensors.aggregator import EnvAggregator, TelemetrySample
+from desksense.sensors.aggregator import EnvAggregator, SensorSource, TelemetrySample
 from desksense.vision.actions import ActionEvent, ActionKind
 
 if TYPE_CHECKING:
@@ -48,6 +48,23 @@ class Retention:
     reminders: timedelta = timedelta(days=365)
     # Restart shorter than this (deploy, crash) restores presence instead of UNKNOWN.
     presence_restore: timedelta = timedelta(minutes=5)
+
+
+DemoScenario = Literal["sit_long", "thirsty", "reset", "drink", "stretch"]
+
+
+@dataclass(frozen=True, slots=True)
+class AutoAction:
+    """An appliance the hub switched on by itself (auto devices mode)."""
+
+    device_id: str
+    actuator: str
+    kind: ReminderKind
+    at: datetime
+
+
+class DemoModeOffError(Exception):
+    """Demo scenarios only run while the hub uses the virtual room (sensor source "sim")."""
 
 
 def utcnow() -> datetime:
@@ -81,13 +98,17 @@ class Hub:
         retention: Retention | None = None,
         *,
         min_drink_confidence: float = 0.8,
+        sensor_source: SensorSource = "real",
     ) -> None:
         self.clock = clock
         self.store = store
         self.retention = retention or Retention()
         self.thresholds = thresholds or Thresholds()
         self.arbiter = arbiter or Arbiter()
-        self.env = EnvAggregator(max_age=self.thresholds.env_max_age)
+        self.env = EnvAggregator(max_age=self.thresholds.env_max_age, source=sensor_source)
+        self._normal_policy = self.arbiter.policy
+        if sensor_source == "sim":
+            self.arbiter.use_policy(DEMO_POLICY)
 
         now = clock()
         self.presence = Presence.UNKNOWN
@@ -99,6 +120,15 @@ class Hub:
         # Pose-only "drinks" (no cup seen) are too ambiguous to count; tune via settings.
         self.min_drink_confidence = min_drink_confidence
         self.last_action: HandledAction | None = None
+        # Demo autopilot (sim mode): random events; the last one is shown in the 3D room.
+        self.demo_auto = True
+        # Auto devices: switch the matching appliance on by itself instead of asking.
+        self.auto_devices = False
+        # Set by the API (it owns the MQTT commands): handles a new reminder by itself and
+        # returns the (device_id, actuator) it switched on, or None to show the reminder.
+        self.auto_handler: Callable[[ReminderRecord], tuple[str, str] | None] | None = None
+        self.auto_action: AutoAction | None = None
+        self.demo_event: tuple[str, datetime] | None = None
 
         self._subscribers: set[asyncio.Queue[HubEvent]] = set()
         self._last_heartbeat: datetime | None = None
@@ -160,11 +190,64 @@ class Hub:
             self.tick()
             self._publish(HubEvent("state"))
         elif kind == "status":
+            was_simulated = device_id in self.env.devices and self.env.devices[device_id].simulated
             device = self.env.ingest_status(device_id, payload, now)
             if self.store:
                 store = self.store
                 self._db(lambda: store.upsert_device(device))
+                if device.simulated and not was_simulated:
+                    self._save_hub_state(now)  # remember it is virtual across restarts
+            if device.simulated != was_simulated:
+                self.tick()  # its samples now count for the other source
             self._publish(HubEvent("state"))
+
+    def set_sensor_source(self, source: SensorSource) -> None:
+        """Real sensors or the virtual room; reminders and charts follow immediately."""
+        if source == self.env.source:
+            return
+        now = self.clock()
+        self.env.source = source
+        self.arbiter.use_policy(DEMO_POLICY if source == "sim" else self._normal_policy)
+        log.info("Sensor source: %s", source)
+        self._save_hub_state(now)
+        self.tick()
+        self._publish(HubEvent("state"))
+
+    def set_demo_auto(self, on: bool) -> None:
+        self.demo_auto = on
+        self._save_hub_state(self.clock())
+        self._publish(HubEvent("state"))
+
+    def note_demo_event(self, name: str) -> None:
+        self.demo_event = (name, self.clock())
+        self._publish(HubEvent("state"))
+
+    def demo(self, scenario: DemoScenario) -> None:
+        """Demo mode only: jump the timers behind the move/hydrate reminders, or act as if
+        the camera saw a drink or a stretch (confirms the reminder, animates the 3D room)."""
+        if self.env.source != "sim":
+            raise DemoModeOffError
+        now = self.clock()
+        th = self.thresholds
+        if scenario == "sit_long":
+            if self.presence is not Presence.SITTING:
+                self.set_presence(Presence.SITTING)
+            self.seated_since = now - timedelta(minutes=th.max_seated_minutes + 1)
+            self.at_desk_since = min(self.at_desk_since or now, self.seated_since)
+        elif scenario == "thirsty":
+            self.last_hydrate_at = now - timedelta(minutes=th.hydrate_every_minutes + 1)
+        elif scenario == "reset":
+            self.last_hydrate_at = now
+            if self.presence is Presence.SITTING:
+                self.seated_since = now
+        else:
+            kind = ActionKind.DRINK if scenario == "drink" else ActionKind.STRETCH
+            self.on_action(ActionEvent(kind=kind, at=now, confidence=1.0, reason="demo"))
+            return
+        log.info("Demo: %s", scenario)
+        self._save_hub_state(now)
+        self.tick()
+        self._publish(HubEvent("state"))
 
     def respond(self, reminder_id: str, action: UserResponse) -> ReminderRecord:
         now = self.clock()
@@ -223,7 +306,26 @@ class Hub:
         if changed:
             active = self.arbiter.active
             log.info("Active reminder: %s", active.reminder.kind if active else None)
+            if active is not None:
+                self._auto_handle(active, now)
         return changed
+
+    def _auto_handle(self, record: ReminderRecord, now: datetime) -> None:
+        if not self.auto_devices or self.auto_handler is None:
+            return
+        kind = record.reminder.kind
+        switched = self.auto_handler(record)
+        if switched is not None:
+            log.info("Auto devices: %s -> %s/%s", kind, *switched)
+            self.auto_action = AutoAction(*switched, kind=kind, at=now)
+
+    def set_auto_devices(self, on: bool) -> None:
+        self.auto_devices = on
+        now = self.clock()
+        self._save_hub_state(now)
+        if on and self.arbiter.active is not None:
+            self._auto_handle(self.arbiter.active, now)
+        self._publish(HubEvent("state"))
 
     async def run(self, interval_s: float) -> None:
         """Periodic re-evaluation (time-based rules: sitting, hydration, staleness)."""
@@ -246,6 +348,15 @@ class Hub:
         self.env.restore(store.telemetry_since(now - self.env.retention), store.devices())
 
         saved = store.get_state("hub") or {}
+        for device_id in saved.get("simulated_devices", []):
+            if device_id in self.env.devices:
+                self.env.devices[device_id].simulated = True
+        if saved.get("sensor_source") in ("real", "sim"):
+            self.env.source = saved["sensor_source"]
+        if self.env.source == "sim":
+            self.arbiter.use_policy(DEMO_POLICY)
+        self.demo_auto = bool(saved.get("demo_auto", True))
+        self.auto_devices = bool(saved.get("auto_devices", False))
         self.last_hydrate_at = _dt(saved.get("last_hydrate_at"))
         alive_at = _dt(saved.get("alive_at"))
         restored = alive_at is not None and now - alive_at <= self.retention.presence_restore
@@ -301,6 +412,12 @@ class Hub:
             "seated_since": _iso(self.seated_since),
             "last_hydrate_at": _iso(self.last_hydrate_at),
             "alive_at": _iso(now),
+            "sensor_source": self.env.source,
+            "demo_auto": self.demo_auto,
+            "auto_devices": self.auto_devices,
+            "simulated_devices": sorted(
+                d.device_id for d in self.env.devices.values() if d.simulated
+            ),
         }
         self._db(lambda: store.set_state("hub", value, now))
 

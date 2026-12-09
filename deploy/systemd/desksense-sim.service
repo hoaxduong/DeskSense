@@ -1,0 +1,21 @@
+[Unit]
+Description=DeskSense virtual sensor (simulated room for demos; not with a real ESP32)
+After=network-online.target mosquitto.service desksense-hub.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=desksense
+WorkingDirectory=/opt/desksense/hub
+# DESKSENSE_SIM_MQTT_PASSWORD (Mosquitto user sim-room) and optional SPEED, etc.
+EnvironmentFile=/etc/desksense/sim.env
+ExecStart=/opt/desksense/hub/.venv/bin/python -m desksense.sim
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

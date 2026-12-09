@@ -118,6 +118,217 @@
         }
       }
     },
+    "/api/devices/{device_id}/cmd": {
+      "post": {
+        "summary": "Post Device Cmd",
+        "description": "`set`: switch actuators the device declared, e.g. {\"purifier\": true}.\n`sim_scenario` (virtual sensors only): {\"name\": \"stuffy\" | \"smoky\" | \"dark\" | \"reset\"}.",
+        "operationId": "post_device_cmd_api_devices__device_id__cmd_post",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCommandIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCommandOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device"
+          },
+          "409": {
+            "description": "Device offline"
+          },
+          "422": {
+            "description": "Not an actuator of this device / not a virtual sensor"
+          },
+          "503": {
+            "description": "MQTT unavailable"
+          }
+        }
+      }
+    },
+    "/api/sensor-source": {
+      "put": {
+        "summary": "Put Sensor Source",
+        "description": "`real`: physical sensors; `sim`: the virtual room (demo, reminders repeat fast).",
+        "operationId": "put_sensor_source_api_sensor_source_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SensorSourceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auto-devices": {
+      "put": {
+        "summary": "Put Auto Devices",
+        "description": "Switch matching appliances on by themselves instead of asking (any sensor source).",
+        "operationId": "put_auto_devices_api_auto_devices_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoDevicesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/auto": {
+      "put": {
+        "summary": "Put Demo Auto",
+        "description": "Random demo events on/off (they only run in sim mode).",
+        "operationId": "put_demo_auto_api_demo_auto_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoAutoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo": {
+      "post": {
+        "summary": "Post Demo",
+        "description": "Demo mode: `sit_long` / `thirsty` push the timers past the move / hydrate\nthresholds, `reset` restarts them, `drink` / `stretch` act as a camera detection.",
+        "operationId": "post_demo_api_demo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not in demo (sim) mode"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -497,6 +708,47 @@
         ],
         "title": "ActionsOut"
       },
+      "AutoActionOut": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "actuator": {
+            "type": "string",
+            "title": "Actuator"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReminderKind"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "actuator",
+          "kind",
+          "at"
+        ],
+        "title": "AutoActionOut"
+      },
+      "AutoDevicesIn": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "title": "AutoDevicesIn"
+      },
       "CalibrateOut": {
         "properties": {
           "seated_shoulder_y": {
@@ -560,6 +812,58 @@
         ],
         "title": "CuesOut"
       },
+      "DemoAutoIn": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "title": "DemoAutoIn"
+      },
+      "DemoEventOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "at"
+        ],
+        "title": "DemoEventOut"
+      },
+      "DemoIn": {
+        "properties": {
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "sit_long",
+              "thirsty",
+              "reset",
+              "drink",
+              "stretch"
+            ],
+            "title": "Scenario"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario"
+        ],
+        "title": "DemoIn"
+      },
       "DetectionOut": {
         "properties": {
           "label": {
@@ -598,6 +902,55 @@
           "box"
         ],
         "title": "DetectionOut"
+      },
+      "DeviceCommandIn": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "set",
+              "sim_scenario"
+            ],
+            "title": "Op"
+          },
+          "args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Args"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op"
+        ],
+        "title": "DeviceCommandIn"
+      },
+      "DeviceCommandOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "set",
+              "sim_scenario"
+            ],
+            "title": "Op"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "device_id",
+          "op"
+        ],
+        "title": "DeviceCommandOut"
       },
       "DeviceOut": {
         "properties": {
@@ -649,6 +1002,17 @@
               }
             ],
             "title": "Last Seen"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated"
+          },
+          "actuators": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Actuators"
           }
         },
         "type": "object",
@@ -658,7 +1022,9 @@
           "fw",
           "rssi",
           "sensors",
-          "last_seen"
+          "last_seen",
+          "simulated",
+          "actuators"
         ],
         "title": "DeviceOut"
       },
@@ -885,7 +1251,8 @@
           "hydrate",
           "light_on",
           "ventilate",
-          "purifier_on"
+          "purifier_on",
+          "cool_on"
         ],
         "title": "ReminderKind"
       },
@@ -931,6 +1298,16 @@
             },
             "type": "array",
             "title": "Actions"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Suggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -961,6 +1338,11 @@
         "properties": {
           "action": {
             "$ref": "#/components/schemas/UserResponse"
+          },
+          "use_suggestion": {
+            "type": "boolean",
+            "title": "Use Suggestion",
+            "default": false
           }
         },
         "type": "object",
@@ -968,6 +1350,23 @@
           "action"
         ],
         "title": "ResponseIn"
+      },
+      "SensorSourceIn": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "real",
+              "sim"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "SensorSourceIn"
       },
       "StateOut": {
         "properties": {
@@ -1011,6 +1410,42 @@
                 "type": "null"
               }
             ]
+          },
+          "sensor_source": {
+            "type": "string",
+            "enum": [
+              "real",
+              "sim"
+            ],
+            "title": "Sensor Source"
+          },
+          "demo_auto": {
+            "type": "boolean",
+            "title": "Demo Auto"
+          },
+          "demo_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoEventOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_devices": {
+            "type": "boolean",
+            "title": "Auto Devices"
+          },
+          "auto_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoActionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1021,9 +1456,33 @@
           "active_reminder",
           "devices",
           "thresholds",
-          "last_action"
+          "last_action",
+          "sensor_source",
+          "demo_auto",
+          "demo_event",
+          "auto_devices",
+          "auto_action"
         ],
         "title": "StateOut"
+      },
+      "Suggestion": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "actuator": {
+            "type": "string",
+            "title": "Actuator"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "actuator"
+        ],
+        "title": "Suggestion",
+        "description": "A connected appliance that would resolve the active reminder."
       },
       "TelemetryPoint": {
         "properties": {
@@ -1126,6 +1585,10 @@
             "type": "number",
             "title": "Pm25 Purifier Ugm3"
           },
+          "hot_c": {
+            "type": "number",
+            "title": "Hot C"
+          },
           "min_lux": {
             "type": "number",
             "title": "Min Lux"
@@ -1138,6 +1601,7 @@
           "co2_ventilate_ppm",
           "co2_high_ppm",
           "pm25_purifier_ugm3",
+          "hot_c",
           "min_lux"
         ],
         "title": "ThresholdsOut"

@@ -6,10 +6,11 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from desksense.api.devices import Suggestion, suggest
 from desksense.domain.models import Presence, Priority, ReminderKind, UserResponse
 from desksense.engine.arbiter import ReminderRecord, ReminderStatus
-from desksense.sensors.aggregator import DeviceInfo, TelemetrySample
-from desksense.service import Hub
+from desksense.sensors.aggregator import DeviceInfo, SensorSource, TelemetrySample
+from desksense.service import DemoScenario, Hub
 from desksense.vision.actions import ActionKind
 
 
@@ -40,6 +41,8 @@ class ReminderOut(BaseModel):
     status: ReminderStatus
     resolved_at: datetime | None
     actions: list[UserResponse]
+    # Only on the active reminder: a connected appliance that would fix it.
+    suggestion: Suggestion | None = None
 
 
 class DeviceOut(BaseModel):
@@ -49,6 +52,8 @@ class DeviceOut(BaseModel):
     rssi: int | None
     sensors: dict[str, str]
     last_seen: datetime | None
+    simulated: bool
+    actuators: dict[str, bool]
 
 
 class ThresholdsOut(BaseModel):
@@ -57,6 +62,7 @@ class ThresholdsOut(BaseModel):
     co2_ventilate_ppm: float
     co2_high_ppm: float
     pm25_purifier_ugm3: float
+    hot_c: float
     min_lux: float
 
 
@@ -78,6 +84,14 @@ class StateOut(BaseModel):
     devices: list[DeviceOut]
     thresholds: ThresholdsOut
     last_action: ActionOut | None
+    # "real" = physical sensors, "sim" = virtual room (demo mode)
+    sensor_source: SensorSource
+    # Demo autopilot: random events while in sim mode; the latest one, if any.
+    demo_auto: bool
+    demo_event: DemoEventOut | None
+    # Auto devices: the hub switches the matching appliance on without asking.
+    auto_devices: bool
+    auto_action: AutoActionOut | None
 
 
 class TelemetryPoint(BaseModel):
@@ -92,6 +106,36 @@ class TelemetryPoint(BaseModel):
 
 class ResponseIn(BaseModel):
     action: UserResponse
+    # With "done": also switch on the suggested appliance.
+    use_suggestion: bool = False
+
+
+class DemoEventOut(BaseModel):
+    name: str
+    at: datetime
+
+
+class AutoActionOut(BaseModel):
+    device_id: str
+    actuator: str
+    kind: ReminderKind
+    at: datetime
+
+
+class AutoDevicesIn(BaseModel):
+    on: bool
+
+
+class DemoAutoIn(BaseModel):
+    on: bool
+
+
+class DemoIn(BaseModel):
+    scenario: DemoScenario
+
+
+class SensorSourceIn(BaseModel):
+    source: SensorSource
 
 
 class PresenceIn(BaseModel):
@@ -112,6 +156,15 @@ def reminder_out(r: ReminderRecord) -> ReminderOut:
     )
 
 
+def active_reminder_out(hub: Hub) -> ReminderOut | None:
+    active = hub.arbiter.active
+    if active is None:
+        return None
+    out = reminder_out(active)
+    out.suggestion = suggest(hub, active.reminder.kind)
+    return out
+
+
 def device_out(d: DeviceInfo) -> DeviceOut:
     return DeviceOut(
         device_id=d.device_id,
@@ -120,6 +173,8 @@ def device_out(d: DeviceInfo) -> DeviceOut:
         rssi=d.rssi,
         sensors=d.sensors,
         last_seen=d.last_seen,
+        simulated=d.simulated,
+        actuators=d.actuators,
     )
 
 
@@ -159,7 +214,7 @@ def state_out(hub: Hub) -> StateOut:
             temp_c=latest.temp_c if latest else None,
             rh=latest.rh if latest else None,
         ),
-        active_reminder=reminder_out(hub.arbiter.active) if hub.arbiter.active else None,
+        active_reminder=active_reminder_out(hub),
         devices=[device_out(d) for d in hub.env.devices.values()],
         thresholds=ThresholdsOut(
             max_seated_minutes=th.max_seated_minutes,
@@ -167,11 +222,19 @@ def state_out(hub: Hub) -> StateOut:
             co2_ventilate_ppm=th.co2_ventilate_ppm,
             co2_high_ppm=th.co2_high_ppm,
             pm25_purifier_ugm3=th.pm25_purifier_ugm3,
+            hot_c=th.hot_c,
             min_lux=th.min_lux,
         ),
         last_action=ActionOut(
             kind=a.kind, at=a.at, confidence=a.confidence, confirmed=a.confirmed, counted=a.counted
         )
         if (a := hub.last_action)
+        else None,
+        sensor_source=hub.env.source,
+        demo_auto=hub.demo_auto,
+        demo_event=DemoEventOut(name=e[0], at=e[1]) if (e := hub.demo_event) else None,
+        auto_devices=hub.auto_devices,
+        auto_action=AutoActionOut(device_id=a.device_id, actuator=a.actuator, kind=a.kind, at=a.at)
+        if (a := hub.auto_action)
         else None,
     )

@@ -37,3 +37,38 @@ Topic và payload giống hệt nhau trên mọi transport. Keepalive 30 s; clie
 // cmd
 {"schema":1,"id":"c1","op":"calibrate_co2","args":{"target_ppm":420}}
 ```
+
+## Cảm biến ảo (`desksense.sim`)
+
+Một tiến trình giả lập căn phòng, dùng đúng các topic trên với `device_id` mặc định `sim-room`
+([ADR 0010](adr/0010-3d-room-and-virtual-sensor.md)). Status có thêm hai trường:
+
+```json
+{"schema":1,"state":"online","fw":"sim-0.1.0","sim":true,"scenario":"reset",
+ "actuators":{"window":false,"purifier":false,"lamp":false},"sensors":{"scd41":"ok"}}
+```
+
+Lệnh (`…/cmd`, hub gửi qua `POST /api/devices/<id>/cmd`):
+
+```json
+{"schema":1,"id":"c2","op":"set","args":{"window":true,"purifier":false,"lamp":true}}
+{"schema":1,"id":"c3","op":"sim_scenario","args":{"name":"stuffy"}}   // reset | stuffy | smoky | dark
+```
+
+## Thiết bị điều khiển được (`actuators`)
+
+Bất kỳ thiết bị nào (relay, ổ cắm thông minh, phòng ảo) cũng có thể khai báo các thiết bị nó
+bật/tắt được trong status retained: `"actuators": {"purifier": false}`. Tên chuẩn: `window`,
+`purifier`, `lamp`, `ac` (điều hoà). Hub chỉ gửi `set` cho đúng các khóa thiết bị đã khai báo (thiết bị không khai
+báo thì không bao giờ nhận lệnh); `sim_scenario` chỉ cho thiết bị `sim: true`. Sau khi bật/tắt,
+thiết bị publish lại status để dashboard thấy trạng thái thật.
+
+Khi lời nhắc `ventilate` / `purifier_on` / `light_on` / `cool_on` (≥ 30 °C) đang hiện và có thiết bị online với actuator
+tương ứng đang tắt, `active_reminder.suggestion = {"device_id","actuator"}` (thiết bị thật được ưu
+tiên hơn thiết bị giả lập). Trả lời `{"action":"done","use_suggestion":true}` sẽ gửi `set` bật nó.
+Chế độ **tự bật thiết bị** (`PUT /api/auto-devices {"on":true}`, lưu qua khởi động lại) bỏ bước hỏi:
+lời nhắc có gợi ý được hub tự bật thiết bị rồi đánh dấu Đã làm; `state.auto_action` cho biết lần
+gần nhất. Lời nhắc không có thiết bị phù hợp vẫn hiện như thường.
+
+Chạy: `make sim-run` (biến môi trường `DESKSENSE_SIM_*`: `MQTT_HOST`, `MQTT_PORT`,
+`MQTT_PASSWORD`, `HUB_URL`, `SPEED` để tua nhanh thời gian mô phỏng, `INTERVAL_S`).

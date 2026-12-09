@@ -65,6 +65,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/{device_id}/cmd": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Device Cmd
+         * @description `set`: switch actuators the device declared, e.g. {"purifier": true}.
+         *     `sim_scenario` (virtual sensors only): {"name": "stuffy" | "smoky" | "dark" | "reset"}.
+         */
+        post: operations["post_device_cmd_api_devices__device_id__cmd_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sensor-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Sensor Source
+         * @description `real`: physical sensors; `sim`: the virtual room (demo, reminders repeat fast).
+         */
+        put: operations["put_sensor_source_api_sensor_source_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auto-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Auto Devices
+         * @description Switch matching appliances on by themselves instead of asking (any sensor source).
+         */
+        put: operations["put_auto_devices_api_auto_devices_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/auto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Demo Auto
+         * @description Random demo events on/off (they only run in sim mode).
+         */
+        put: operations["put_demo_auto_api_demo_auto_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Demo
+         * @description Demo mode: `sit_long` / `thirsty` push the timers past the move / hydrate
+         *     thresholds, `reset` restarts them, `drink` / `stretch` act as a camera detection.
+         */
+        post: operations["post_demo_api_demo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -242,6 +344,24 @@ export interface components {
             /** Recent */
             recent: components["schemas"]["ActionEventOut"][];
         };
+        /** AutoActionOut */
+        AutoActionOut: {
+            /** Device Id */
+            device_id: string;
+            /** Actuator */
+            actuator: string;
+            kind: components["schemas"]["ReminderKind"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** AutoDevicesIn */
+        AutoDevicesIn: {
+            /** On */
+            on: boolean;
+        };
         /** CalibrateOut */
         CalibrateOut: {
             /** Seated Shoulder Y */
@@ -264,6 +384,29 @@ export interface components {
             /** Face Hidden */
             face_hidden: boolean;
         };
+        /** DemoAutoIn */
+        DemoAutoIn: {
+            /** On */
+            on: boolean;
+        };
+        /** DemoEventOut */
+        DemoEventOut: {
+            /** Name */
+            name: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** DemoIn */
+        DemoIn: {
+            /**
+             * Scenario
+             * @enum {string}
+             */
+            scenario: "sit_long" | "thirsty" | "reset" | "drink" | "stretch";
+        };
         /** DetectionOut */
         DetectionOut: {
             /** Label */
@@ -277,6 +420,30 @@ export interface components {
                 number,
                 number
             ];
+        };
+        /** DeviceCommandIn */
+        DeviceCommandIn: {
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "set" | "sim_scenario";
+            /** Args */
+            args?: {
+                [key: string]: unknown;
+            };
+        };
+        /** DeviceCommandOut */
+        DeviceCommandOut: {
+            /** Id */
+            id: string;
+            /** Device Id */
+            device_id: string;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "set" | "sim_scenario";
         };
         /** DeviceOut */
         DeviceOut: {
@@ -294,6 +461,12 @@ export interface components {
             };
             /** Last Seen */
             last_seen: string | null;
+            /** Simulated */
+            simulated: boolean;
+            /** Actuators */
+            actuators: {
+                [key: string]: boolean;
+            };
         };
         /** EnvOut */
         EnvOut: {
@@ -369,7 +542,7 @@ export interface components {
          * ReminderKind
          * @enum {string}
          */
-        ReminderKind: "move" | "hydrate" | "light_on" | "ventilate" | "purifier_on";
+        ReminderKind: "move" | "hydrate" | "light_on" | "ventilate" | "purifier_on" | "cool_on";
         /** ReminderOut */
         ReminderOut: {
             /** Id */
@@ -388,6 +561,7 @@ export interface components {
             resolved_at: string | null;
             /** Actions */
             actions: components["schemas"]["UserResponse"][];
+            suggestion?: components["schemas"]["Suggestion"] | null;
         };
         /**
          * ReminderStatus
@@ -397,6 +571,19 @@ export interface components {
         /** ResponseIn */
         ResponseIn: {
             action: components["schemas"]["UserResponse"];
+            /**
+             * Use Suggestion
+             * @default false
+             */
+            use_suggestion: boolean;
+        };
+        /** SensorSourceIn */
+        SensorSourceIn: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "real" | "sim";
         };
         /** StateOut */
         StateOut: {
@@ -412,6 +599,27 @@ export interface components {
             devices: components["schemas"]["DeviceOut"][];
             thresholds: components["schemas"]["ThresholdsOut"];
             last_action: components["schemas"]["ActionOut"] | null;
+            /**
+             * Sensor Source
+             * @enum {string}
+             */
+            sensor_source: "real" | "sim";
+            /** Demo Auto */
+            demo_auto: boolean;
+            demo_event: components["schemas"]["DemoEventOut"] | null;
+            /** Auto Devices */
+            auto_devices: boolean;
+            auto_action: components["schemas"]["AutoActionOut"] | null;
+        };
+        /**
+         * Suggestion
+         * @description A connected appliance that would resolve the active reminder.
+         */
+        Suggestion: {
+            /** Device Id */
+            device_id: string;
+            /** Actuator */
+            actuator: string;
         };
         /** TelemetryPoint */
         TelemetryPoint: {
@@ -445,6 +653,8 @@ export interface components {
             co2_high_ppm: number;
             /** Pm25 Purifier Ugm3 */
             pm25_purifier_ugm3: number;
+            /** Hot C */
+            hot_c: number;
             /** Min Lux */
             min_lux: number;
         };
@@ -656,6 +866,199 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    post_device_cmd_api_devices__device_id__cmd_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceCommandIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCommandOut"];
+                };
+            };
+            /** @description Unknown device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Device offline */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not an actuator of this device / not a virtual sensor */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MQTT unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_sensor_source_api_sensor_source_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SensorSourceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_auto_devices_api_auto_devices_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoDevicesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_demo_auto_api_demo_auto_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoAutoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_demo_api_demo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateOut"];
+                };
+            };
+            /** @description Not in demo (sim) mode */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

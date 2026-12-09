@@ -10,6 +10,8 @@ import {
   GlassWater,
   Lightbulb,
   type LucideIcon,
+  Power,
+  Snowflake,
   Wind,
   X,
 } from "lucide-react"
@@ -19,7 +21,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { api, ApiError, type Reminder, type ReminderKind, type UserResponse } from "@/lib/api"
-import { ACTION_LABEL, fmtTime, KIND_LABEL } from "@/lib/format"
+import {
+  ACTION_LABEL,
+  actuatorLabel,
+  fmtTime,
+  KIND_LABEL,
+  suggestLabel,
+} from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 export const KIND_ICON: Record<ReminderKind, LucideIcon> = {
@@ -28,6 +36,7 @@ export const KIND_ICON: Record<ReminderKind, LucideIcon> = {
   light_on: Lightbulb,
   ventilate: Wind,
   purifier_on: AirVent,
+  cool_on: Snowflake,
 }
 
 const PRIORITY_LABEL: Record<number, string> = { 1: "Thấp", 2: "Trung bình", 3: "Cao" }
@@ -51,7 +60,7 @@ export function ReminderCard({
   calmTitle: string
   calmMessage: string
 }) {
-  const [pending, setPending] = useState<UserResponse | null>(null)
+  const [pending, setPending] = useState<UserResponse | "device" | null>(null)
 
   if (!reminder) {
     return (
@@ -73,12 +82,18 @@ export function ReminderCard({
 
   const Icon = KIND_ICON[reminder.kind]
 
-  async function respond(action: UserResponse) {
+  const suggestion = reminder.suggestion
+
+  async function respond(action: UserResponse, useDevice = false) {
     if (!reminder) return
-    setPending(action)
+    setPending(useDevice ? "device" : action)
     try {
-      await api.respond(reminder.id, action)
-      toast.success(`${KIND_LABEL[reminder.kind]}: ${ACTION_LABEL[action]}`)
+      await api.respond(reminder.id, action, useDevice)
+      toast.success(
+        useDevice && suggestion
+          ? `Đã bật ${actuatorLabel(suggestion.actuator).toLowerCase()}`
+          : `${KIND_LABEL[reminder.kind]}: ${ACTION_LABEL[action]}`,
+      )
     } catch (err) {
       toast.error(
         err instanceof ApiError && err.status === 409
@@ -124,13 +139,29 @@ export function ReminderCard({
           </div>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-2">
+        {suggestion && (
+          <Button
+            size="lg"
+            className="h-auto w-full flex-col gap-0.5 bg-emerald-600 py-2.5 text-white hover:bg-emerald-700"
+            disabled={pending !== null}
+            onClick={() => respond("done", true)}
+          >
+            <span className="flex items-center gap-2 text-base">
+              <Power />
+              {suggestLabel(suggestion.actuator)}
+            </span>
+            <span className="text-xs font-normal opacity-85">
+              Qua thiết bị {suggestion.device_id} đang kết nối
+            </span>
+          </Button>
+        )}
         <div className="grid grid-cols-3 gap-2">
           {ACTIONS.map(({ action, icon: ActionIcon, variant }) => (
             <Button
               key={action}
               size="lg"
-              variant={variant}
+              variant={suggestion && variant === "default" ? "outline" : variant}
               disabled={pending !== null}
               onClick={() => respond(action)}
             >

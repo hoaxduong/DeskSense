@@ -15,6 +15,11 @@ export type Thresholds = Schemas["ThresholdsOut"]
 export type Vision = Schemas["VisionOut"]
 export type ActionKind = Schemas["ActionOut"]["kind"]
 export type VisionControl = Schemas["VisionControlIn"]
+export type DeviceCommand = Schemas["DeviceCommandIn"]
+export type Suggestion = Schemas["Suggestion"]
+export type SensorSource = State["sensor_source"]
+export type DemoScenario = Schemas["DemoIn"]["scenario"]
+export type AutoAction = Schemas["AutoActionOut"]
 
 export class ApiError extends Error {
   constructor(
@@ -38,18 +43,38 @@ export const api = {
   state: () => request<State>("/api/state"),
   telemetry: (minutes: number) => request<TelemetryPoint[]>(`/api/telemetry?minutes=${minutes}`),
   reminders: (limit = 20) => request<Reminder[]>(`/api/reminders?limit=${limit}`),
-  respond: (id: string, action: UserResponse) =>
+  /** `useSuggestion` (with "done"): also switch on the suggested connected appliance. */
+  respond: (id: string, action: UserResponse, useSuggestion = false) =>
     request<Reminder>(`/api/reminders/${encodeURIComponent(id)}/response`, {
       method: "POST",
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, use_suggestion: useSuggestion }),
     }),
   setPresence: (state: Presence) =>
     request<State>("/api/presence", { method: "PUT", body: JSON.stringify({ state }) }),
   vision: () => request<Vision>("/api/vision"),
   controlVision: (body: VisionControl) =>
     request<Vision>("/api/vision", { method: "PATCH", body: JSON.stringify(body) }),
+  deviceCommand: (deviceId: string, body: DeviceCommand) =>
+    request<Schemas["DeviceCommandOut"]>(`/api/devices/${encodeURIComponent(deviceId)}/cmd`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  setSensorSource: (source: SensorSource) =>
+    request<State>("/api/sensor-source", { method: "PUT", body: JSON.stringify({ source }) }),
+  /** Demo mode: jump the move/hydrate timers or fake a camera-detected drink/stretch. */
+  demo: (scenario: DemoScenario) =>
+    request<State>("/api/demo", { method: "POST", body: JSON.stringify({ scenario }) }),
+  /** Switch matching appliances on by themselves instead of asking. */
+  setAutoDevices: (on: boolean) =>
+    request<State>("/api/auto-devices", { method: "PUT", body: JSON.stringify({ on }) }),
+  /** Random demo events in the virtual room. */
+  setDemoAuto: (on: boolean) =>
+    request<State>("/api/demo/auto", { method: "PUT", body: JSON.stringify({ on }) }),
+  setActuator: (deviceId: string, actuator: string, on: boolean) =>
+    api.deviceCommand(deviceId, { op: "set", args: { [actuator]: on } }),
   calibrateVision: () =>
     request<{ seated_shoulder_y: number }>("/api/vision/calibrate", { method: "POST" }),
 }
 
 export const EVENTS_URL = "/api/events"
+

@@ -56,6 +56,11 @@ def test_low_light() -> None:
     assert kinds(ctx(env=env(lux=120))) == {ReminderKind.LIGHT_ON}
 
 
+def test_hot_room_suggests_cooling() -> None:
+    assert kinds(ctx(env=env(temp_c=31.2, lux=500))) == {ReminderKind.COOL_ON}
+    assert kinds(ctx(env=env(temp_c=28.0, lux=500))) == set()
+
+
 def test_stale_env_is_ignored() -> None:
     stale = EnvReading(measured_at=NOW - timedelta(minutes=30), co2_ppm=2000)
     assert evaluate(ctx(env=stale)) == []
