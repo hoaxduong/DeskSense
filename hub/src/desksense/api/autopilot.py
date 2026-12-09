@@ -5,6 +5,10 @@ Every 45-90 s (first one sooner) it picks a weighted random event: a stuffy meet
 a heatwave, a dark sky, sitting too long, a thirsty spell, standing up, a short walk... When a
 reminder is left unanswered for a while, the "virtual person" deals with it: switches the
 suggested appliance on, drinks, stretches. Occasionally the room goes back to normal.
+
+Rarely the person falls (or just drops something, which must not raise an alert). During a
+fall alert nothing else happens: sometimes the person answers "Tôi ổn" before the countdown
+ends; otherwise the relatives are alerted, one of them acknowledges and later resolves it.
 """
 
 from __future__ import annotations
@@ -18,6 +22,13 @@ from datetime import datetime, timedelta
 from desksense.api.devices import DeviceCommands, actuate_simulated, suggest, switch_on
 from desksense.domain.models import Presence, ReminderKind, UserResponse
 from desksense.engine.arbiter import ReminderNotActiveError, ReminderRecord
+from desksense.fall.alert import (
+    FallAction,
+    FallActionNotAllowedError,
+    FallAlert,
+    FallAlertNotActiveError,
+    FallStatus,
+)
 from desksense.service import Hub
 
 log = logging.getLogger(__name__)
@@ -34,8 +45,12 @@ EVENTS: dict[str, int] = {
     "away": 2,
     "drink": 1,
     "reset": 2,
+    "fall": 1,
+    "drop": 1,
 }
-ROOM_SCENARIOS = {"stuffy", "smoky", "dark", "hot", "reset"}
+ROOM_SCENARIOS = {"stuffy", "smoky", "dark", "hot", "reset", "fall", "drop"}
+# Need someone in the room.
+PRESENT_ONLY = {"stand", "away", "sit_long", "drink", "fall", "drop"}
 
 
 class Autopilot:
@@ -57,6 +72,8 @@ class Autopilot:
         self.resolve_after = timedelta(seconds=resolve_after)
         self.next_at: datetime | None = None
         self.followups: list[tuple[datetime, Callable[[], None]]] = []
+        # Per fall alert: (seconds until the person says "Tôi ổn" or None, ack after, resolve after)
+        self.fall_plans: dict[str, tuple[float | None, float, float]] = {}
 
     def _later(self, now: datetime, seconds: tuple[float, float]) -> datetime:
         return now + timedelta(seconds=self.rng.uniform(*seconds))
@@ -68,6 +85,10 @@ class Autopilot:
             self.next_at = None
             self.followups.clear()
             return None
+
+        fall = hub.fall.active
+        if fall is not None:
+            return self._handle_fall(fall, now)
 
         for item in [f for f in self.followups if f[0] <= now]:
             self.followups.remove(item)
@@ -91,11 +112,7 @@ class Autopilot:
 
     def _pick(self) -> str:
         sitting = self.hub.presence is Presence.SITTING
-        options = {
-            k: w
-            for k, w in EVENTS.items()
-            if sitting or k not in ("stand", "away", "sit_long", "drink")
-        }
+        options = {k: w for k, w in EVENTS.items() if sitting or k not in PRESENT_ONLY}
         names = list(options)
         return self.rng.choices(names, weights=[options[n] for n in names])[0]
 
@@ -115,6 +132,40 @@ class Autopilot:
             hub.set_presence(Presence.STANDING if name == "stand" else Presence.AWAY)
             back = (12.0, 20.0) if name == "stand" else (20.0, 35.0)
             self.followups.append((self._later(now, back), self._sit_back_down))
+
+    def _handle_fall(self, alert: FallAlert, now: datetime) -> str | None:
+        """The virtual person (or relative) answers the alert after a while."""
+        plan = self.fall_plans.get(alert.id)
+        if plan is None:
+            self_ok = self.rng.uniform(8, 18) if self.rng.random() < 0.3 else None
+            plan = (self_ok, self.rng.uniform(10, 20), self.rng.uniform(15, 25))
+            self.fall_plans = {alert.id: plan}
+        self_ok, ack_after, resolve_after = plan
+
+        def waited(start: datetime | None) -> float:
+            return -1.0 if start is None else (now - start).total_seconds()
+
+        st = alert.status
+        action: FallAction | None = None
+        if (
+            st is FallStatus.CHECKING
+            and self_ok is not None
+            and waited(alert.detected_at) >= self_ok
+        ):
+            action = FallAction.OK
+        elif st is FallStatus.ALERTING and waited(alert.alerted_at) >= ack_after:
+            action = FallAction.ACKNOWLEDGE
+        elif st is FallStatus.ACKNOWLEDGED and waited(alert.acknowledged_at) >= resolve_after:
+            action = FallAction.RESOLVE
+        if action is None:
+            return None
+        try:
+            self.hub.respond_fall(alert.id, action)
+        except (FallAlertNotActiveError, FallActionNotAllowedError):
+            return None
+        log.info("Autopilot fall alert: %s", action)
+        self.next_at = self._later(now, self.gap)  # breathe before the next event
+        return f"fall_{action.value}"
 
     def _sit_back_down(self) -> None:
         if self.hub.presence in (Presence.STANDING, Presence.AWAY):

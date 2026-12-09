@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 MessageHandler = Callable[[str, str, dict[str, Any]], None]  # (device_id, kind, payload)
 
-TOPICS = ("desksense/v1/+/telemetry", "desksense/v1/+/status")
+TOPICS = ("desksense/v1/+/telemetry", "desksense/v1/+/status", "desksense/v1/+/csi")
 
 
 class MqttIngest:

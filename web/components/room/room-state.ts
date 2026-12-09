@@ -28,6 +28,13 @@ export type RoomView = {
   hot: boolean
   /** Past the hydrate interval (the plant wilts, the sticky note complains). */
   thirsty: boolean
+  /** On the floor: the scripted fall happened, or a fall alert is open. */
+  fallen: boolean
+  /**
+   * Virtual room's scripted story (fall scenario): the phase and when it began, in this
+   * browser's clock. Phases: stand_up, walk (toward the door), falling, fallen.
+   */
+  story: { phase: string; startMs: number } | null
   /** Bumps on every telemetry message: blinks the sensor LED. */
   measuredAt: string | null
 }
@@ -50,15 +57,21 @@ function actuatorState(state: State, name: Actuator): boolean {
 
 const ACTION_WINDOW_MS = 6000
 
-export function roomView(state: State, now = Date.now()): RoomView {
+/** `offsetMs`: hub clock minus this browser's clock (from `server_time`). */
+export function roomView(state: State, now = Date.now(), offsetMs = 0): RoomView {
   const { env, thresholds: th } = state
   const sim = simDevice(state)
+  const story =
+    sim?.person && sim.person_at
+      ? { phase: sim.person, startMs: Date.parse(sim.person_at) - offsetMs }
+      : null
+  const alertOpen = !!state.fall && state.fall.status !== "resolved"
   const act = state.last_action
   const recent = act && now - Date.parse(act.at) < ACTION_WINDOW_MS ? act.kind : null
 
   return {
     presence: state.presence.state,
-    reminder: state.active_reminder,
+    reminder: alertOpen || story ? null : state.active_reminder,
     action: recent,
     co2: env.co2_ppm,
     pm25: env.pm25_ugm3,
@@ -84,6 +97,8 @@ export function roomView(state: State, now = Date.now()): RoomView {
     thirsty:
       state.presence.minutes_since_hydrate != null &&
       state.presence.minutes_since_hydrate >= th.hydrate_every_minutes,
+    fallen: alertOpen || story?.phase === "falling" || story?.phase === "fallen",
+    story,
     measuredAt: env.measured_at,
   }
 }

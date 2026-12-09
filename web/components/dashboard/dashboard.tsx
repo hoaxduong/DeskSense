@@ -4,6 +4,15 @@ import { BellRing, Camera, ChevronRight, CloudOff } from "lucide-react"
 
 import { DevicesCard } from "@/components/dashboard/devices-card"
 import { EnvChart } from "@/components/dashboard/env-chart"
+import {
+  CsiChart,
+  FallAlertCard,
+  isOpen,
+  RelativePhone,
+  showsPhone,
+  useFallAlerts,
+  useHubNow,
+} from "@/components/fall/fall-alert"
 import { Header } from "@/components/dashboard/header"
 import { HistoryCard } from "@/components/dashboard/history-card"
 import { PresenceCard } from "@/components/dashboard/presence-card"
@@ -105,11 +114,14 @@ function VisionLink() {
 }
 
 export function Dashboard() {
-  const { state, telemetry, connected } = useHub()
+  const { state, telemetry, csi, connected } = useHub()
   const alerts = useReminderAlerts(state?.active_reminder, applySuggestion)
   useAutoActionToast(state?.auto_action)
   const [advanced, setAdvanced] = useAdvancedMode()
   useActionToasts(state ? state.last_action : undefined)
+  useFallAlerts(state?.fall)
+  const fallOpen = isOpen(state?.fall)
+  const hubNow = useHubNow(state?.server_time, fallOpen || advanced)
 
   const calm = state ? calmSummary(state) : null
 
@@ -132,12 +144,23 @@ export function Dashboard() {
         </div>
       ) : (
         <>
-          <ReminderCard
-            reminder={state.active_reminder}
-            advanced={advanced}
-            calmTitle={calm.title}
-            calmMessage={calm.message}
-          />
+          {state.fall && <FallAlertCard fall={state.fall} now={hubNow} />}
+          {state.fall && showsPhone(state.fall) && (
+            <RelativePhone
+              key={state.fall.id}
+              fall={state.fall}
+              contacts={state.fall_contacts}
+            />
+          )}
+
+          {!fallOpen && (
+            <ReminderCard
+              reminder={state.active_reminder}
+              advanced={advanced}
+              calmTitle={calm.title}
+              calmMessage={calm.message}
+            />
+          )}
 
           <NotifyPrompt alerts={alerts} />
           <SensorNotice state={state} />
@@ -163,6 +186,13 @@ export function Dashboard() {
                 thresholds={state.thresholds}
                 windowMinutes={TELEMETRY_WINDOW_MIN}
               />
+              {state.wifi && (
+                <Card>
+                  <CardContent>
+                    <CsiChart points={csi} wifi={state.wifi} now={hubNow} />
+                  </CardContent>
+                </Card>
+              )}
               <VisionLink />
             </section>
           )}

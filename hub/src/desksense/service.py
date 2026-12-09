@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from desksense.domain.models import Context, Presence, ReminderKind, UserResponse
 from desksense.engine.arbiter import DEMO_POLICY, Arbiter, ReminderRecord
 from desksense.engine.rules import Thresholds, evaluate
+from desksense.fall.alert import FallAction, FallAlert, FallMonitor
+from desksense.fall.sensing import CsiBatch, WifiSensing
 from desksense.sensors.aggregator import EnvAggregator, SensorSource, TelemetrySample
 from desksense.vision.actions import ActionEvent, ActionKind
 
@@ -84,8 +86,9 @@ class HandledAction:
 
 @dataclass(frozen=True, slots=True)
 class HubEvent:
-    kind: Literal["state", "telemetry"]
+    kind: Literal["state", "telemetry", "csi"]
     sample: TelemetrySample | None = None
+    csi: CsiBatch | None = None
 
 
 class Hub:
@@ -99,6 +102,7 @@ class Hub:
         *,
         min_drink_confidence: float = 0.8,
         sensor_source: SensorSource = "real",
+        fall: FallMonitor | None = None,
     ) -> None:
         self.clock = clock
         self.store = store
@@ -129,6 +133,12 @@ class Hub:
         self.auto_handler: Callable[[ReminderRecord], tuple[str, str] | None] | None = None
         self.auto_action: AutoAction | None = None
         self.demo_event: tuple[str, datetime] | None = None
+        # WiFi sensing (CSI) -> fall detection -> alert to relatives (ADR 0011).
+        self.wifi = WifiSensing()
+        self.fall = fall or FallMonitor(["Gia đình", "Hàng xóm"])
+        self._wifi_level = self.wifi.level(now)
+        # Set by the API: the alert is over, the virtual person may get up again.
+        self.fall_resolved_handler: Callable[[FallAlert], None] | None = None
 
         self._subscribers: set[asyncio.Queue[HubEvent]] = set()
         self._last_heartbeat: datetime | None = None
@@ -189,6 +199,8 @@ class Hub:
             self._publish(HubEvent("telemetry", sample))
             self.tick()
             self._publish(HubEvent("state"))
+        elif kind == "csi":
+            self._on_csi(device_id, payload, now)
         elif kind == "status":
             was_simulated = device_id in self.env.devices and self.env.devices[device_id].simulated
             device = self.env.ingest_status(device_id, payload, now)
@@ -298,10 +310,70 @@ class Hub:
             self.tick()
         self._publish(HubEvent("state"))
 
+    # ---- WiFi sensing and falls ------------------------------------------------------
+    def _on_csi(self, device_id: str, payload: dict[str, Any], now: datetime) -> None:
+        device = self.env.devices.get(device_id)
+        # Same rule as readings: only the nodes of the current source (real / virtual room).
+        if device is None or device.simulated != (self.env.source == "sim"):
+            return
+        batch, events = self.wifi.ingest(device_id, payload, now)
+        if batch is None:
+            return
+        self._publish(HubEvent("csi", csi=batch))
+        changed = bool(events)
+        for event in events:
+            log.info("WiFi sensing %s: %s (peak %.1f)", device_id, event.kind, event.peak)
+            if event.kind == "fall":
+                alert = self.fall.detect(device_id, event.at, event.confidence, event.peak, now)
+                if alert is not None:
+                    log.warning("Fall on %s (confidence %.2f)", device_id, alert.confidence)
+                    self._save_fall(now)
+                    self.tick()  # clears the reminder on screen
+        level = self.wifi.level(now)
+        if level != self._wifi_level:
+            self._wifi_level, changed = level, True
+        if changed:
+            self._publish(HubEvent("state"))
+
+    def fall_tick(self) -> None:
+        """Alert timers (countdown, repeat notifications); called every second."""
+        now = self.clock()
+        changed = self.fall.tick(now)
+        level = self.wifi.level(now)
+        if level != self._wifi_level:  # sensing node went quiet
+            self._wifi_level, changed = level, True
+        if changed:
+            self._save_fall(now)
+            self._publish(HubEvent("state"))
+
+    def respond_fall(self, alert_id: str, action: FallAction, by: str | None = None) -> FallAlert:
+        now = self.clock()
+        alert = self.fall.respond(alert_id, action, now, by)
+        log.info("Fall alert %s: %s by %s -> %s", alert_id, action, by, alert.status)
+        self._save_fall(now)
+        if not alert.active:
+            if self.fall_resolved_handler is not None:
+                self.fall_resolved_handler(alert)
+            self.tick()  # reminders resume
+        self._publish(HubEvent("state"))
+        return alert
+
+    async def run_fall(self, interval_s: float = 1.0) -> None:
+        while True:
+            await asyncio.sleep(interval_s)
+            self.fall_tick()
+
+    def _save_fall(self, now: datetime) -> None:
+        if self.store:
+            store, snapshot = self.store, self.fall.snapshot()
+            self._db(lambda: store.set_state("fall", snapshot, now))
+
     def tick(self) -> bool:
         """Re-evaluate rules; returns True if the active reminder changed."""
         now = self.clock()
-        changed = self.arbiter.update(now, evaluate(self.context(now), self.thresholds))
+        # While someone may be lying on the floor, no "drink water" or "open the window".
+        candidates = [] if self.fall.active else evaluate(self.context(now), self.thresholds)
+        changed = self.arbiter.update(now, candidates)
         self._save_reminders()
         if changed:
             active = self.arbiter.active
@@ -347,6 +419,8 @@ class Hub:
         )
         self.env.restore(store.telemetry_since(now - self.env.retention), store.devices())
 
+        # An unanswered fall must survive a restart: the countdown and repeats carry on.
+        self.fall.restore(store.get_state("fall"))
         saved = store.get_state("hub") or {}
         for device_id in saved.get("simulated_devices", []):
             if device_id in self.env.devices:

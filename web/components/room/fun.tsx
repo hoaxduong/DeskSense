@@ -18,7 +18,8 @@ const ease = (dt: number, speed = 4) => 1 - Math.exp(-speed * Math.min(dt, 0.1))
 /** Coughing rhythm, shared with the person's head jerk: one cough every 3.2 s. */
 export const COUGH_PERIOD = 3.2
 export const COUGH_LENGTH = 0.5
-export const coughing = (view: RoomView) => view.dust > 0.35 && view.presence === "sitting"
+export const coughing = (view: RoomView) =>
+  view.dust > 0.35 && view.presence === "sitting" && !view.fallen
 
 // ---------------------------------------------------------------------------------------
 // Bed corner: along the left wall (the scene turns it head-to-the-front).
@@ -357,7 +358,7 @@ export function Zzz({ view }: { view: RoomView }) {
   const sprites = useRef<THREE.Sprite[]>([])
   const amount = useRef(0)
   useFrame((state, dt) => {
-    const sleepy = view.haze > 0.3 && view.presence !== "away" && !view.action
+    const sleepy = view.haze > 0.3 && view.presence !== "away" && !view.action && !view.fallen
     amount.current += ((sleepy ? 1 : 0) - amount.current) * ease(dt, 2)
     const [hx, hy, hz] = headAt(view)
     sprites.current.forEach((sp, i) => {
@@ -415,7 +416,7 @@ export function Sweat({ view }: { view: RoomView }) {
   const drops = useRef<THREE.Mesh[]>([])
   const amount = useRef(0)
   useFrame((state, dt) => {
-    const sweaty = view.hot && !view.actuators.ac && view.presence !== "away"
+    const sweaty = view.hot && !view.actuators.ac && view.presence !== "away" && !view.fallen
     amount.current += ((sweaty ? 1 : 0) - amount.current) * ease(dt, 1.5)
     const [hx, hy, hz] = headAt(view)
     drops.current.forEach((d, i) => {

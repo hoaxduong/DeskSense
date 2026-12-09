@@ -265,9 +265,9 @@ function Shell({ hour, view }: { hour: number; view: RoomView }) {
         <planeGeometry args={[4, 4]} />
         <meshStandardMaterial color="#c8a27a" roughness={0.7} />
       </mesh>
-      {/* back wall */}
-      <mesh position={[0, H / 2, -2 - T / 2]} receiveShadow>
-        <boxGeometry args={[4 + T * 2, H, T]} />
+      {/* back wall: reaches into the corner with the left wall, ends flush with the open side */}
+      <mesh position={[-T / 2, H / 2, -2 - T / 2]} receiveShadow>
+        <boxGeometry args={[4 + T, H, T]} />
         {wallMat}
       </mesh>
       {/* left wall around the window */}
@@ -349,6 +349,34 @@ function BubbleAnchor({
     el.style.visibility = v.z < 1 ? "visible" : "hidden"
   })
   return null
+}
+
+/** A red ring pulsing on the floor around someone who fell (WiFi sensing alert). */
+function FallMarker({ view }: { view: RoomView }) {
+  const ring = useRef<THREE.Mesh>(null!)
+  const glow = useRef<THREE.Mesh>(null!)
+  useFrame((state) => {
+    const on = view.fallen
+    ring.current.visible = glow.current.visible = on
+    if (!on) return
+    const p = (state.clock.elapsedTime % 1.4) / 1.4
+    ring.current.scale.setScalar(0.6 + 0.7 * p)
+    ;(ring.current.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - p)
+    ;(glow.current.material as THREE.MeshBasicMaterial).opacity =
+      0.18 + 0.1 * Math.sin(state.clock.elapsedTime * 4)
+  })
+  return (
+    <group position={[1.17, 0.012, 0.3]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh ref={glow} visible={false}>
+        <circleGeometry args={[0.95, 48]} />
+        <meshBasicMaterial color="#ef4444" transparent depthWrite={false} />
+      </mesh>
+      <mesh ref={ring} visible={false}>
+        <ringGeometry args={[1.0, 1.08, 64]} />
+        <meshBasicMaterial color="#dc2626" transparent depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
+  )
 }
 
 function useHour(): number {
@@ -466,6 +494,7 @@ function SceneContents({
       </group>
 
       <Person view={view} />
+      <FallMarker view={view} />
       <Dust view={view} intake={intake} />
       <BubbleAnchor view={view} target={bubbleRef} />
 
@@ -480,7 +509,7 @@ function SceneContents({
         maxPolarAngle={1.38}
         minAzimuthAngle={-0.15}
         maxAzimuthAngle={Math.PI / 2 + 0.1}
-        autoRotate={autoRotate && !view.reminder}
+        autoRotate={autoRotate && !view.reminder && !view.fallen}
         autoRotateSpeed={0.35}
       />
       <EffectComposer multisampling={4}>

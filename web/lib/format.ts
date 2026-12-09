@@ -70,6 +70,8 @@ export const DEMO_EVENT_LABEL: Record<string, string> = {
   away: "Ra ngoài một lát",
   drink: "Tự giác uống nước",
   reset: "Mọi thứ trở lại bình thường",
+  fall: "Đứng dậy đi ra ngoài…",
+  drop: "Làm rơi túi xuống sàn",
 }
 
 export const actuatorLabel = (name: string) => ACTUATOR_LABEL[name] ?? name

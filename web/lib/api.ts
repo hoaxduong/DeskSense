@@ -20,6 +20,11 @@ export type Suggestion = Schemas["Suggestion"]
 export type SensorSource = State["sensor_source"]
 export type DemoScenario = Schemas["DemoIn"]["scenario"]
 export type AutoAction = Schemas["AutoActionOut"]
+export type FallAlert = Schemas["FallAlertOut"]
+export type FallStatus = FallAlert["status"]
+export type FallAction = Schemas["FallRespondIn"]["action"]
+export type Wifi = Schemas["WifiOut"]
+export type CsiPoint = Schemas["CsiPoint"]
 
 export class ApiError extends Error {
   constructor(
@@ -72,6 +77,14 @@ export const api = {
     request<State>("/api/demo/auto", { method: "PUT", body: JSON.stringify({ on }) }),
   setActuator: (deviceId: string, actuator: string, on: boolean) =>
     api.deviceCommand(deviceId, { op: "set", args: { [actuator]: on } }),
+  /** Recent WiFi sensing motion samples. */
+  csi: (seconds = 60) => request<CsiPoint[]>(`/api/csi?seconds=${seconds}`),
+  /** `ok`: the person is fine; `acknowledge` / `resolve`: a relative is coming / has helped. */
+  respondFall: (id: string, action: FallAction, by?: string) =>
+    request<FallAlert>(`/api/falls/${encodeURIComponent(id)}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ action, by: by ?? null }),
+    }),
   calibrateVision: () =>
     request<{ seated_shoulder_y: number }>("/api/vision/calibrate", { method: "POST" }),
 }

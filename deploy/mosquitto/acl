@@ -8,4 +8,5 @@ topic readwrite desksense/#
 # Devices: may only touch their own topics
 pattern write desksense/v1/%u/telemetry
 pattern write desksense/v1/%u/status
+pattern write desksense/v1/%u/csi
 pattern read  desksense/v1/%u/cmd

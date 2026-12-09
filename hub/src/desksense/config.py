@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     # The debug view (keypoints on the dashboard) switches itself off after this long.
     vision_debug_minutes: int = 10
 
+    # Fall detection from WiFi sensing (ADR 0011). Relatives are alerted in-app (simulated).
+    fall_contacts: list[str] = ["Gia đình", "Hàng xóm"]
+    fall_check_seconds: int = 30  # "Bạn có ổn không?" countdown before relatives are alerted
+    fall_renotify_seconds: int = 60  # repeat the alert while no relative has answered
+    fall_max_rounds: int = 3
+
     tick_seconds: float = 10.0
     log_level: str = "INFO"
     timezone: str = "Asia/Ho_Chi_Minh"

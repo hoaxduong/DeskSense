@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -25,14 +25,19 @@ from desksense.api.devices import (
 )
 from desksense.api.schemas import (
     AutoDevicesIn,
+    CsiPoint,
     DemoAutoIn,
     DemoIn,
+    FallAlertOut,
+    FallRespondIn,
     PresenceIn,
     ReminderOut,
     ResponseIn,
     SensorSourceIn,
     StateOut,
     TelemetryPoint,
+    csi_points,
+    fall_alert_out,
     reminder_out,
     state_out,
     telemetry_point,
@@ -42,6 +47,13 @@ from desksense.config import Settings
 from desksense.db.store import Store
 from desksense.domain.models import Presence, UserResponse
 from desksense.engine.arbiter import ReminderNotActiveError
+from desksense.fall.alert import (
+    FallActionNotAllowedError,
+    FallAlert,
+    FallAlertNotActiveError,
+    FallMonitor,
+    FallPolicy,
+)
 from desksense.sensors.mqtt_ingest import MqttIngest
 from desksense.service import DemoModeOffError, Hub, Retention
 from desksense.vision.actions import ActionEvent
@@ -65,6 +77,14 @@ def build_hub(settings: Settings) -> Hub:
         ),
         min_drink_confidence=settings.vision_min_drink_confidence,
         sensor_source=settings.sensor_source,
+        fall=FallMonitor(
+            settings.fall_contacts,
+            FallPolicy(
+                check_for=timedelta(seconds=settings.fall_check_seconds),
+                renotify_every=timedelta(seconds=settings.fall_renotify_seconds),
+                max_rounds=settings.fall_max_rounds,
+            ),
+        ),
     )
 
 
@@ -83,6 +103,7 @@ def create_app(
     commands = DeviceCommands()
     autopilot = Autopilot(hub, commands)
     hub.auto_handler = auto_switch(hub, commands)
+    hub.fall_resolved_handler = _get_up(hub, commands)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -98,6 +119,7 @@ def create_app(
             commands.sink = ingest.publish_cmd
         ticker = asyncio.create_task(hub.run(settings.tick_seconds))
         autopilot_task = asyncio.create_task(autopilot.run())
+        fall_task = asyncio.create_task(hub.run_fall())
         try:
             yield
         finally:
@@ -105,6 +127,7 @@ def create_app(
                 await asyncio.to_thread(detector.stop)
             ticker.cancel()
             autopilot_task.cancel()
+            fall_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ticker
             commands.sink = None
@@ -133,6 +156,17 @@ def create_app(
             log.warning("web_dir %s not found; serving API only", settings.web_dir)
 
     return app
+
+
+def _get_up(hub: Hub, commands: DeviceCommands) -> Callable[[FallAlert], None]:
+    """The virtual person lies on the floor until the fall alert is over."""
+
+    def handler(alert: FallAlert) -> None:
+        device = hub.env.devices.get(alert.device_id)
+        if device is not None and device.simulated:
+            commands.send(alert.device_id, "sim_scenario", {"name": "get_up"})
+
+    return handler
 
 
 def _setup_vision(
@@ -168,6 +202,7 @@ def _api_router(hub: Hub, vision: Vision, commands: DeviceCommands) -> APIRouter
     api.include_router(vision_router(vision))
     api.include_router(devices_router(hub, commands))
     api.include_router(_demo_router(hub))
+    api.include_router(_fall_router(hub))
 
     @api.get("/health")
     def health() -> dict[str, str]:
@@ -228,6 +263,8 @@ def _api_router(hub: Hub, vision: Vision, commands: DeviceCommands) -> APIRouter
                     continue
                 if ev.kind == "telemetry" and ev.sample is not None:
                     yield ServerSentEvent(event="telemetry", data=telemetry_point(ev.sample))
+                elif ev.kind == "csi" and ev.csi is not None:
+                    yield ServerSentEvent(event="csi", data=csi_points(ev.csi.samples))
                 else:
                     yield ServerSentEvent(event="state", data=state_out(hub))
         finally:
@@ -271,3 +308,38 @@ def _demo_router(hub: Hub) -> APIRouter:
         return state_out(hub)
 
     return demo
+
+
+def _fall_router(hub: Hub) -> APIRouter:
+    """WiFi sensing (CSI) and the fall alert flow (ADR 0011)."""
+    fall = APIRouter()
+
+    @fall.get("/csi")
+    def get_csi(seconds: int = Query(default=60, ge=1, le=120)) -> list[CsiPoint]:
+        """Recent WiFi sensing motion samples (for the chart)."""
+        return csi_points(hub.wifi.series(hub.clock() - timedelta(seconds=seconds)))
+
+    @fall.get("/falls")
+    def get_falls() -> list[FallAlertOut]:
+        """Recent fall alerts, newest first."""
+        return [fall_alert_out(a) for a in hub.fall.history]
+
+    @fall.post(
+        "/falls/{alert_id}/respond",
+        responses={
+            404: {"description": "No such open alert"},
+            409: {"description": "Not allowed in the alert's status"},
+        },
+    )
+    def post_fall_respond(alert_id: str, body: FallRespondIn) -> FallAlertOut:
+        """`ok`: the person is fine. `acknowledge` / `resolve`: a relative is on the way /
+        has helped (simulated relative's phone on the dashboard)."""
+        try:
+            alert = hub.respond_fall(alert_id, body.action, body.by)
+        except FallAlertNotActiveError as exc:
+            raise HTTPException(404, "Fall alert is not open (already resolved?)") from exc
+        except FallActionNotAllowedError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return fall_alert_out(alert)
+
+    return fall

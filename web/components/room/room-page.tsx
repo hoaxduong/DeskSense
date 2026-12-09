@@ -5,6 +5,7 @@ import {
   AirVent,
   Armchair,
   ArrowLeft,
+  ChevronDown,
   CloudFog,
   CloudMoon,
   DoorOpen,
@@ -13,14 +14,17 @@ import {
   Hourglass,
   Lightbulb,
   type LucideIcon,
+  PackageOpen,
   PersonStanding,
   Radio,
   RotateCcw,
   Shuffle,
+  SlidersHorizontal,
   Snowflake,
   Sun,
   Thermometer,
   ThermometerSun,
+  TriangleAlert,
   Users,
   Wand2,
   Wind,
@@ -28,6 +32,15 @@ import {
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
+import {
+  CsiChart,
+  FallAlertCard,
+  isOpen,
+  RelativePhone,
+  showsPhone,
+  useFallAlerts,
+  useHubNow,
+} from "@/components/fall/fall-alert"
 import { BubbleCard } from "@/components/room/reminder-bubble"
 import { type Actuator, type RoomView, roomView } from "@/components/room/room-state"
 import { Button } from "@/components/ui/button"
@@ -106,6 +119,8 @@ const SCENARIOS: { name: string; label: string; icon: LucideIcon }[] = [
   { name: "hot", label: "Trời nóng", icon: ThermometerSun },
   { name: "sit_long", label: "Ngồi lâu", icon: Hourglass },
   { name: "thirsty", label: "Khát nước", icon: GlassWater },
+  { name: "fall", label: "Ra cửa rồi ngã", icon: TriangleAlert },
+  { name: "drop", label: "Rơi đồ", icon: PackageOpen },
 ]
 
 /** Scenarios that live in the hub (timers), not in the virtual sensor. */
@@ -163,7 +178,7 @@ async function switchSource(source: SensorSource) {
 function SourceSwitch({ source, hasSim }: { source: SensorSource; hasSim: boolean }) {
   if (source === "sim") {
     return (
-      <Glass className="max-w-md space-y-2 px-4 py-3 text-sm text-zinc-600">
+      <div className="space-y-2 text-sm text-zinc-600">
         <p>
           Đang ở <b className="text-zinc-900">chế độ giả lập</b> nhưng cảm biến ảo chưa chạy. Bật nó
           trên hub: <code className="rounded bg-zinc-100 px-1 text-xs">make sim-run</code>
@@ -171,21 +186,21 @@ function SourceSwitch({ source, hasSim }: { source: SensorSource; hasSim: boolea
         <Chip icon={Radio} onClick={() => switchSource("real")}>
           Dùng cảm biến thật
         </Chip>
-      </Glass>
+      </div>
     )
   }
   return (
-    <Glass className="flex max-w-xl flex-wrap items-center gap-3 px-4 py-3 text-sm text-zinc-600">
-      <span className="flex-1">
+    <div className="space-y-2 text-sm text-zinc-600">
+      <p>
         Đang hiển thị <b className="text-zinc-900">cảm biến thật</b>.
         {hasSim
           ? " Chuyển sang giả lập để thử các tình huống (phòng bí, khói bụi…)."
           : " Muốn demo, bật cảm biến ảo trên hub: make sim-run."}
-      </span>
+      </p>
       <Chip icon={FlaskConical} onClick={() => switchSource("sim")}>
         Chế độ giả lập
       </Chip>
-    </Glass>
+    </div>
   )
 }
 
@@ -219,18 +234,16 @@ function SimPanel({
   }
 
   return (
-    <Glass className="w-full max-w-4xl space-y-2.5 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">Nguồn</span>
+    <div className="space-y-3">
+      <Row label="Nguồn">
         <Chip icon={Radio} onClick={() => switchSource("real")}>
           Cảm biến thật
         </Chip>
         <Chip icon={FlaskConical} active onClick={() => {}}>
           Giả lập · nhắc liên tục
         </Chip>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">Tự động</span>
+      </Row>
+      <Row label="Tự động">
         <Chip icon={Shuffle} active={demoAuto} onClick={() => setMode(api.setDemoAuto, !demoAuto)}>
           Sự kiện ngẫu nhiên {demoAuto ? "· bật" : "· tắt"}
         </Chip>
@@ -241,17 +254,15 @@ function SimPanel({
         >
           Tự bật thiết bị {autoDevices ? "· bật" : "· tắt"}
         </Chip>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">Tình huống</span>
+      </Row>
+      <Row label="Tình huống">
         {SCENARIOS.map((s) => (
           <Chip key={s.name} icon={s.icon} onClick={() => onScenario(s.name)}>
             {s.label}
           </Chip>
         ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">Thiết bị</span>
+      </Row>
+      <Row label="Thiết bị">
         {APPLIANCES.map((a) => (
           <Chip
             key={a.key}
@@ -262,9 +273,8 @@ function SimPanel({
             {a.label} {view.actuators[a.key] ? "· bật" : "· tắt"}
           </Chip>
         ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 shrink-0 text-xs font-medium text-zinc-500">Người</span>
+      </Row>
+      <Row label="Người">
         {PEOPLE.map((p) => (
           <Chip
             key={p.state}
@@ -275,15 +285,23 @@ function SimPanel({
             {p.label}
           </Chip>
         ))}
-        <span className="mx-1 h-5 w-px bg-zinc-300" />
         <Chip icon={GlassWater} onClick={() => demoAction("drink")}>
           Uống nước
         </Chip>
         <Chip icon={Activity} onClick={() => demoAction("stretch")}>
           Vươn vai
         </Chip>
-      </div>
-    </Glass>
+      </Row>
+    </div>
+  )
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="text-[11px] font-medium tracking-wide text-zinc-500 uppercase">{label}</div>
+      <div className="flex flex-wrap gap-1.5">{children}</div>
+    </div>
   )
 }
 
@@ -330,13 +348,16 @@ function useReducedMotion() {
 }
 
 export function RoomPage() {
-  const { state, connected } = useHub()
+  const { state, csi, connected } = useHub()
   // The speech bubble is this page's in-page alert: no toast on top of it.
   useReminderAlerts(state?.active_reminder, applySuggestion, { inPage: false })
   useAutoActionToast(state?.auto_action)
+  useFallAlerts(state?.fall)
+  const hubNow = useHubNow(state?.server_time, !!state?.wifi || isOpen(state?.fall))
   const reducedMotion = useReducedMotion()
   const [mounted, setMounted] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  const [panelOpen, setPanelOpen] = useState(true)
   useEffect(() => setMounted(true), [])
   // Re-derive every second so short actions (drink, stretch) end on time.
   useEffect(() => {
@@ -345,7 +366,15 @@ export function RoomPage() {
   }, [])
 
   const bubbleRef = useRef<HTMLDivElement>(null)
-  const view = useMemo(() => (state ? roomView(state, now) : null), [state, now])
+  // Hub clock minus ours: the fall story's phase times come from the hub's side.
+  const offsetMs = useMemo(
+    () => (state ? Date.parse(state.server_time) - Date.now() : 0),
+    [state],
+  )
+  const view = useMemo(
+    () => (state ? roomView(state, now, offsetMs) : null),
+    [state, now, offsetMs],
+  )
 
   async function toggle(a: Actuator) {
     if (!view?.sim) return
@@ -471,21 +500,63 @@ export function RoomPage() {
         )}
       </div>
 
-      {/* bottom: simulation controls */}
+      {/* Left: WiFi sensing chart + simulation controls, collapsible (bottom sheet on phones) */}
       {view && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 p-4 md:p-6">
+        <aside className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-28 md:bottom-10 md:left-6 md:max-h-none md:w-80">
+          <Glass className="pointer-events-auto flex max-h-full min-h-0 flex-col overflow-hidden">
+            {state?.wifi && (
+              <div className="border-b border-zinc-200/70 px-3.5 py-3">
+                <CsiChart points={csi} wifi={state.wifi} now={hubNow} />
+              </div>
+            )}
+            <button
+              onClick={() => setPanelOpen((o) => !o)}
+              aria-expanded={panelOpen}
+              className="flex items-center gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 hover:bg-white/60"
+            >
+              <SlidersHorizontal className="size-3.5" />
+              {view.sim ? "Bảng giả lập" : "Nguồn dữ liệu"}
+              <ChevronDown
+                className={cn("ml-auto size-4 transition-transform", !panelOpen && "-rotate-90")}
+              />
+            </button>
+            {panelOpen && (
+              <div className="min-h-0 overflow-y-auto px-3.5 pb-3.5">
+                <SimPanel
+                  view={view}
+                  source={state?.sensor_source ?? "real"}
+                  hasSim={!!state?.devices.some((d) => d.simulated && d.state === "online")}
+                  onToggle={toggle}
+                  onScenario={scenario}
+                  demoAuto={!!state?.demo_auto}
+                  autoDevices={!!state?.auto_devices}
+                />
+              </div>
+            )}
+          </Glass>
+        </aside>
+      )}
+
+      {/* Right: the fall alert and the relative's phone */}
+      {state?.fall && (
+        <div className="pointer-events-none absolute top-28 right-4 z-30 flex w-80 max-w-[calc(100%-2rem)] flex-col items-end gap-3 md:right-6">
+          <FallAlertCard fall={state.fall} now={hubNow} className="pointer-events-auto w-full" />
+          {showsPhone(state.fall) && (
+            <div className="pointer-events-auto">
+              <RelativePhone
+                key={state.fall.id}
+                fall={state.fall}
+                contacts={state.fall_contacts}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bottom centre: latest random event and credits */}
+      {view && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden flex-col items-center gap-2 p-4 md:flex md:p-6">
           {view.sim && <EventBanner event={state?.demo_event ?? null} now={now} />}
-          <div className="pointer-events-auto w-full max-w-4xl">
-            <SimPanel
-              view={view}
-              source={state?.sensor_source ?? "real"}
-              hasSim={!!state?.devices.some((d) => d.simulated && d.state === "online")}
-              onToggle={toggle}
-              onScenario={scenario}
-              demoAuto={!!state?.demo_auto}
-              autoDevices={!!state?.auto_devices}
-            />
-          </div>
           <p className="pointer-events-auto text-[11px] text-zinc-500">
             Kéo để xoay · cuộn để phóng to
             {view.sim && " · bấm vào cửa sổ, máy lọc hoặc đèn để bật/tắt"} · Mô hình 3D:{" "}

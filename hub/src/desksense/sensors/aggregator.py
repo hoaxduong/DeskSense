@@ -54,6 +54,10 @@ class DeviceInfo:
     # appliances. In memory only: the device's retained status restores it after a restart.
     simulated: bool = False
     actuators: dict[str, bool] = field(default_factory=dict)
+    # Virtual room only: what the simulated person is doing in a scripted story (fall
+    # scenario: stand_up, walk, falling, fallen) and since when.
+    person: str | None = None
+    person_at: datetime | None = None
 
 
 SensorSource = Literal["real", "sim"]
@@ -108,6 +112,13 @@ class EnvAggregator:
             device.actuators = {
                 str(k): v for k, v in payload["actuators"].items() if isinstance(v, bool)
             }
+        if "person" in payload:
+            person, at = payload.get("person"), payload.get("person_at")
+            device.person = person if isinstance(person, str) else None
+            try:
+                device.person_at = datetime.fromisoformat(at) if isinstance(at, str) else None
+            except ValueError:
+                device.person_at = None
         device.last_seen = now
         return device
 

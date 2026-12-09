@@ -167,6 +167,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/csi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Csi
+         * @description Recent WiFi sensing motion samples (for the chart).
+         */
+        get: operations["get_csi_api_csi_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/falls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Falls
+         * @description Recent fall alerts, newest first.
+         */
+        get: operations["get_falls_api_falls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/falls/{alert_id}/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Fall Respond
+         * @description `ok`: the person is fine. `acknowledge` / `resolve`: a relative is on the way /
+         *     has helped (simulated relative's phone on the dashboard).
+         */
+        post: operations["post_fall_respond_api_falls__alert_id__respond_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -369,6 +430,16 @@ export interface components {
             /** Seated Scale */
             seated_scale: number;
         };
+        /** CsiPoint */
+        CsiPoint: {
+            /**
+             * T
+             * Format: date-time
+             */
+            t: string;
+            /** Motion */
+            motion: number;
+        };
         /** CuesOut */
         CuesOut: {
             /** Hand At Mouth */
@@ -467,6 +538,10 @@ export interface components {
             actuators: {
                 [key: string]: boolean;
             };
+            /** Person */
+            person?: string | null;
+            /** Person At */
+            person_at?: string | null;
         };
         /** EnvOut */
         EnvOut: {
@@ -485,6 +560,76 @@ export interface components {
             /** Rh */
             rh: number | null;
         };
+        /**
+         * FallAction
+         * @enum {string}
+         */
+        FallAction: "ok" | "acknowledge" | "resolve";
+        /** FallAlertOut */
+        FallAlertOut: {
+            /** Id */
+            id: string;
+            status: components["schemas"]["FallStatus"];
+            /**
+             * Detected At
+             * Format: date-time
+             */
+            detected_at: string;
+            /** Device Id */
+            device_id: string;
+            /** Confidence */
+            confidence: number;
+            /** Peak */
+            peak: number;
+            /**
+             * Check Until
+             * Format: date-time
+             */
+            check_until: string;
+            /** Alerted At */
+            alerted_at: string | null;
+            /** Rounds */
+            rounds: number;
+            /** Acknowledged At */
+            acknowledged_at: string | null;
+            /** Acknowledged By */
+            acknowledged_by: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            outcome: components["schemas"]["FallOutcome"] | null;
+            /** Notifications */
+            notifications: components["schemas"]["FallNotificationOut"][];
+        };
+        /** FallNotificationOut */
+        FallNotificationOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** To */
+            to: string;
+            /** Text */
+            text: string;
+            /** Kind */
+            kind: string;
+        };
+        /**
+         * FallOutcome
+         * @enum {string}
+         */
+        FallOutcome: "ok" | "helped";
+        /** FallRespondIn */
+        FallRespondIn: {
+            action: components["schemas"]["FallAction"];
+            /** By */
+            by?: string | null;
+        };
+        /**
+         * FallStatus
+         * @enum {string}
+         */
+        FallStatus: "checking" | "alerting" | "acknowledged" | "resolved";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -610,6 +755,10 @@ export interface components {
             /** Auto Devices */
             auto_devices: boolean;
             auto_action: components["schemas"]["AutoActionOut"] | null;
+            wifi: components["schemas"]["WifiOut"] | null;
+            fall: components["schemas"]["FallAlertOut"] | null;
+            /** Fall Contacts */
+            fall_contacts: string[];
         };
         /**
          * Suggestion
@@ -738,6 +887,33 @@ export interface components {
             debug_until: string | null;
             debug: components["schemas"]["VisionDebugOut"] | null;
             actions: components["schemas"]["ActionsOut"] | null;
+        };
+        /**
+         * WifiEventOut
+         * @description Latest anomaly the fall detector judged: a fall, or why it was not one.
+         */
+        WifiEventOut: {
+            /** Kind */
+            kind: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Peak */
+            peak: number;
+            /** Reason */
+            reason: string;
+        };
+        /** WifiOut */
+        WifiOut: {
+            /** Device Id */
+            device_id: string;
+            /** Level */
+            level: ("none" | "still" | "light" | "active") | null;
+            /** Last At */
+            last_at: string | null;
+            last_event: components["schemas"]["WifiEventOut"] | null;
         };
     };
     responses: never;
@@ -1045,6 +1221,106 @@ export interface operations {
                 };
             };
             /** @description Not in demo (sim) mode */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_csi_api_csi_get: {
+        parameters: {
+            query?: {
+                seconds?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsiPoint"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_falls_api_falls_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FallAlertOut"][];
+                };
+            };
+        };
+    };
+    post_fall_respond_api_falls__alert_id__respond_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FallRespondIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FallAlertOut"];
+                };
+            };
+            /** @description No such open alert */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed in the alert's status */
             409: {
                 headers: {
                     [name: string]: unknown;

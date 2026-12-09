@@ -329,6 +329,132 @@
         }
       }
     },
+    "/api/csi": {
+      "get": {
+        "summary": "Get Csi",
+        "description": "Recent WiFi sensing motion samples (for the chart).",
+        "operationId": "get_csi_api_csi_get",
+        "parameters": [
+          {
+            "name": "seconds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 120,
+              "minimum": 1,
+              "default": 60,
+              "title": "Seconds"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CsiPoint"
+                  },
+                  "title": "Response Get Csi Api Csi Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/falls": {
+      "get": {
+        "summary": "Get Falls",
+        "description": "Recent fall alerts, newest first.",
+        "operationId": "get_falls_api_falls_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FallAlertOut"
+                  },
+                  "type": "array",
+                  "title": "Response Get Falls Api Falls Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/falls/{alert_id}/respond": {
+      "post": {
+        "summary": "Post Fall Respond",
+        "description": "`ok`: the person is fine. `acknowledge` / `resolve`: a relative is on the way /\nhas helped (simulated relative's phone on the dashboard).",
+        "operationId": "post_fall_respond_api_falls__alert_id__respond_post",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FallRespondIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FallAlertOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such open alert"
+          },
+          "409": {
+            "description": "Not allowed in the alert's status"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -767,6 +893,25 @@
         ],
         "title": "CalibrateOut"
       },
+      "CsiPoint": {
+        "properties": {
+          "t": {
+            "type": "string",
+            "format": "date-time",
+            "title": "T"
+          },
+          "motion": {
+            "type": "number",
+            "title": "Motion"
+          }
+        },
+        "type": "object",
+        "required": [
+          "t",
+          "motion"
+        ],
+        "title": "CsiPoint"
+      },
       "CuesOut": {
         "properties": {
           "hand_at_mouth": {
@@ -1013,6 +1158,29 @@
             },
             "type": "object",
             "title": "Actuators"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "person_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person At"
           }
         },
         "type": "object",
@@ -1113,6 +1281,204 @@
           "rh"
         ],
         "title": "EnvOut"
+      },
+      "FallAction": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "acknowledge",
+          "resolve"
+        ],
+        "title": "FallAction"
+      },
+      "FallAlertOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FallStatus"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Detected At"
+          },
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "peak": {
+            "type": "number",
+            "title": "Peak"
+          },
+          "check_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Check Until"
+          },
+          "alerted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alerted At"
+          },
+          "rounds": {
+            "type": "integer",
+            "title": "Rounds"
+          },
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged At"
+          },
+          "acknowledged_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged By"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FallOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notifications": {
+            "items": {
+              "$ref": "#/components/schemas/FallNotificationOut"
+            },
+            "type": "array",
+            "title": "Notifications"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "detected_at",
+          "device_id",
+          "confidence",
+          "peak",
+          "check_until",
+          "alerted_at",
+          "rounds",
+          "acknowledged_at",
+          "acknowledged_by",
+          "resolved_at",
+          "outcome",
+          "notifications"
+        ],
+        "title": "FallAlertOut"
+      },
+      "FallNotificationOut": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "to": {
+            "type": "string",
+            "title": "To"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "to",
+          "text",
+          "kind"
+        ],
+        "title": "FallNotificationOut"
+      },
+      "FallOutcome": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "helped"
+        ],
+        "title": "FallOutcome"
+      },
+      "FallRespondIn": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/FallAction"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "FallRespondIn"
+      },
+      "FallStatus": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "alerting",
+          "acknowledged",
+          "resolved"
+        ],
+        "title": "FallStatus"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1446,6 +1812,33 @@
                 "type": "null"
               }
             ]
+          },
+          "wifi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WifiOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FallAlertOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fall_contacts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fall Contacts"
           }
         },
         "type": "object",
@@ -1461,7 +1854,10 @@
           "demo_auto",
           "demo_event",
           "auto_devices",
-          "auto_action"
+          "auto_action",
+          "wifi",
+          "fall",
+          "fall_contacts"
         ],
         "title": "StateOut"
       },
@@ -1987,6 +2383,91 @@
           "actions"
         ],
         "title": "VisionOut"
+      },
+      "WifiEventOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "peak": {
+            "type": "number",
+            "title": "Peak"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "at",
+          "peak",
+          "reason"
+        ],
+        "title": "WifiEventOut",
+        "description": "Latest anomaly the fall detector judged: a fall, or why it was not one."
+      },
+      "WifiOut": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "still",
+                  "light",
+                  "active"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "last_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WifiEventOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "level",
+          "last_at",
+          "last_event"
+        ],
+        "title": "WifiOut"
       }
     }
   }

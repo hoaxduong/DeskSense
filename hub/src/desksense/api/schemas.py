@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from desksense.api.devices import Suggestion, suggest
 from desksense.domain.models import Presence, Priority, ReminderKind, UserResponse
 from desksense.engine.arbiter import ReminderRecord, ReminderStatus
+from desksense.fall.alert import FallAction, FallAlert, FallOutcome, FallStatus
+from desksense.fall.detector import CsiSample, Level
 from desksense.sensors.aggregator import DeviceInfo, SensorSource, TelemetrySample
 from desksense.service import DemoScenario, Hub
 from desksense.vision.actions import ActionKind
@@ -54,6 +56,9 @@ class DeviceOut(BaseModel):
     last_seen: datetime | None
     simulated: bool
     actuators: dict[str, bool]
+    # Virtual room: scripted person phase (fall story) and when it began.
+    person: str | None = None
+    person_at: datetime | None = None
 
 
 class ThresholdsOut(BaseModel):
@@ -76,6 +81,59 @@ class ActionOut(BaseModel):
     counted: bool
 
 
+class FallNotificationOut(BaseModel):
+    at: datetime
+    to: str
+    text: str
+    kind: str  # alert | repeat | update | all_clear
+
+
+class FallAlertOut(BaseModel):
+    id: str
+    status: FallStatus
+    detected_at: datetime
+    device_id: str
+    confidence: float
+    peak: float
+    # Until then the person can answer "Tôi ổn" before relatives are alerted.
+    check_until: datetime
+    alerted_at: datetime | None
+    rounds: int
+    acknowledged_at: datetime | None
+    acknowledged_by: str | None
+    resolved_at: datetime | None
+    outcome: FallOutcome | None
+    notifications: list[FallNotificationOut]
+
+
+class WifiEventOut(BaseModel):
+    """Latest anomaly the fall detector judged: a fall, or why it was not one."""
+
+    kind: str  # fall | rejected
+    at: datetime
+    peak: float
+    reason: str
+
+
+class WifiOut(BaseModel):
+    device_id: str
+    # Activity from WiFi motion: none (empty/very still) | still | light | active
+    level: Level | None
+    last_at: datetime | None
+    last_event: WifiEventOut | None
+
+
+class CsiPoint(BaseModel):
+    t: datetime
+    motion: float
+
+
+class FallRespondIn(BaseModel):
+    action: FallAction
+    # Relative's name for acknowledge / resolve (default: first contact).
+    by: str | None = None
+
+
 class StateOut(BaseModel):
     server_time: datetime
     presence: PresenceOut
@@ -92,6 +150,10 @@ class StateOut(BaseModel):
     # Auto devices: the hub switches the matching appliance on without asking.
     auto_devices: bool
     auto_action: AutoActionOut | None
+    # WiFi sensing node, if one reports; the open fall alert, or the last one for a while.
+    wifi: WifiOut | None
+    fall: FallAlertOut | None
+    fall_contacts: list[str]
 
 
 class TelemetryPoint(BaseModel):
@@ -175,6 +237,8 @@ def device_out(d: DeviceInfo) -> DeviceOut:
         last_seen=d.last_seen,
         simulated=d.simulated,
         actuators=d.actuators,
+        person=d.person,
+        person_at=d.person_at,
     )
 
 
@@ -188,6 +252,60 @@ def telemetry_point(s: TelemetrySample) -> TelemetryPoint:
         temp_c=s.temp_c,
         rh=s.rh,
     )
+
+
+RESOLVED_FALL_SHOWN_FOR_S = 120
+
+
+def fall_alert_out(a: FallAlert) -> FallAlertOut:
+    return FallAlertOut(
+        id=a.id,
+        status=a.status,
+        detected_at=a.detected_at,
+        device_id=a.device_id,
+        confidence=a.confidence,
+        peak=round(a.peak, 2),
+        check_until=a.check_until,
+        alerted_at=a.alerted_at,
+        rounds=a.rounds,
+        acknowledged_at=a.acknowledged_at,
+        acknowledged_by=a.acknowledged_by,
+        resolved_at=a.resolved_at,
+        outcome=a.outcome,
+        notifications=[
+            FallNotificationOut(at=n.at, to=n.to, text=n.text, kind=n.kind) for n in a.notifications
+        ],
+    )
+
+
+def csi_points(samples: list[CsiSample]) -> list[CsiPoint]:
+    return [CsiPoint(t=s.t, motion=round(s.motion, 3)) for s in samples]
+
+
+def wifi_out(hub: Hub, now: datetime) -> WifiOut | None:
+    w = hub.wifi
+    if w.device_id is None:
+        return None
+    ev = w.last_event[1] if w.last_event else None
+    return WifiOut(
+        device_id=w.device_id,
+        level=w.level(now),
+        last_at=w.last_at,
+        last_event=WifiEventOut(kind=ev.kind, at=ev.at, peak=round(ev.peak, 2), reason=ev.reason)
+        if ev
+        else None,
+    )
+
+
+def current_fall_out(hub: Hub, now: datetime) -> FallAlertOut | None:
+    a = hub.fall.current
+    if a is None:
+        return None
+    if not a.active and (
+        a.resolved_at is None or (now - a.resolved_at).total_seconds() > RESOLVED_FALL_SHOWN_FOR_S
+    ):
+        return None
+    return fall_alert_out(a)
 
 
 def state_out(hub: Hub) -> StateOut:
@@ -234,7 +352,12 @@ def state_out(hub: Hub) -> StateOut:
         demo_auto=hub.demo_auto,
         demo_event=DemoEventOut(name=e[0], at=e[1]) if (e := hub.demo_event) else None,
         auto_devices=hub.auto_devices,
-        auto_action=AutoActionOut(device_id=a.device_id, actuator=a.actuator, kind=a.kind, at=a.at)
-        if (a := hub.auto_action)
+        auto_action=AutoActionOut(
+            device_id=aa.device_id, actuator=aa.actuator, kind=aa.kind, at=aa.at
+        )
+        if (aa := hub.auto_action)
         else None,
+        wifi=wifi_out(hub, now),
+        fall=current_fall_out(hub, now),
+        fall_contacts=list(hub.fall.contacts),
     )

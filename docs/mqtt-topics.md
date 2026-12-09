@@ -55,6 +55,21 @@ Lệnh (`…/cmd`, hub gửi qua `POST /api/devices/<id>/cmd`):
 {"schema":1,"id":"c3","op":"sim_scenario","args":{"name":"stuffy"}}   // reset | stuffy | smoky | dark
 ```
 
+Cảm biến ảo còn đóng vai nút **WiFi sensing** ([ADR 0011](adr/0011-wifi-sensing-fall-alert.md)):
+
+```json
+// desksense/v1/<id>/csi  (QoS 0, mỗi 0,5 s): mẫu mới nhất ở cuối, lấy lúc gửi
+{"schema":1,"rate_hz":10,"motion":[0.52,0.61,0.48,0.55,0.50]}
+// cmd
+{"schema":1,"id":"c4","op":"sim_scenario","args":{"name":"fall"}}     // fall | drop | get_up
+```
+
+`motion` = phương sai biên độ CSI qua các subcarrier (≈ 0,05 phòng trống, 0,15 nằm yên, 0,4–1
+gõ phím, 2–3 đi lại, ≥ 5 va chạm). Trong kịch bản `fall`, status có thêm
+`"person": "stand_up" | "walk" | "falling" | "fallen"` và `"person_at"` (UTC, lúc pha bắt đầu)
+để phòng 3D diễn cùng nhịp; ngoài kịch bản cả hai là `null`. Hub gửi `get_up` khi cảnh báo
+kết thúc. ACL cần thêm `pattern write desksense/v1/%u/csi`.
+
 ## Thiết bị điều khiển được (`actuators`)
 
 Bất kỳ thiết bị nào (relay, ổ cắm thông minh, phòng ảo) cũng có thể khai báo các thiết bị nó

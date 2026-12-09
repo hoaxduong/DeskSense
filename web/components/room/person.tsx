@@ -16,6 +16,8 @@ import type { RoomView } from "@/components/room/room-state"
 type Vec3 = [number, number, number]
 type Pose = {
   root: Vec3 // pelvis position
+  /** Whole-body rotation (order YXZ: tip over about X, then turn about the vertical). */
+  rootRot?: Vec3
   torso: Vec3
   head: Vec3
   shL: Vec3
@@ -87,9 +89,99 @@ const STANDING: Pose = {
   glassInHand: false,
 }
 
+// Tripped on the way to the door: on the back, side-on to the camera, one knee up.
+const FALLEN: Pose = {
+  root: [1.1, 0.17, 0.4],
+  rootRot: [Math.PI / 2, 2.29, 0],
+  torso: [0, 0, 0.05],
+  head: [0.1, 0.6, 0],
+  shL: [0.15, 0, -1.25],
+  shR: [0.1, 0, 0.9],
+  elL: 0.5,
+  elR: 0.9,
+  hipL: [0.05, 0, -0.18],
+  hipR: [0.6, 0, 0.1],
+  knL: -0.15,
+  knR: -1.1,
+  opacity: 1,
+  glassInHand: false,
+}
+
+// ---- the fall story (virtual room): stand up, head for the door, trip ----------------
+
+/** Where "away" walks off to: the door is out at the front right. */
+const DOOR: Vec3 = [1.6, STAND[1], 0.6]
+const TRIP_SPOT: Vec3 = [1.2, STAND[1], 0.42]
+
+const smooth = (x: number) => {
+  const c = Math.min(1, Math.max(0, x))
+  return c * c * (3 - 2 * c)
+}
+const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * k,
+  a[1] + (b[1] - a[1]) * k,
+  a[2] + (b[2] - a[2]) * k,
+]
+/** Yaw that turns the body (facing -z at 0) toward the direction from a to b. */
+const facing = (a: Vec3, b: Vec3) => Math.atan2(-(b[0] - a[0]), -(b[2] - a[2]))
+
+function walking(from: Vec3, to: Vec3, k: number, t: number): Pose {
+  const w = Math.sin(t * 2 * Math.PI * 0.95)
+  const pos = lerp3(from, to, smooth(k))
+  return {
+    ...STANDING,
+    root: [pos[0], pos[1] + 0.02 * Math.abs(w), pos[2]],
+    rootRot: [0, facing(from, DOOR), 0],
+    hipL: [0.4 * w, 0, -0.03],
+    hipR: [-0.4 * w, 0, 0.03],
+    knL: -0.7 * Math.max(0, -w),
+    knR: -0.7 * Math.max(0, w),
+    shL: [-0.35 * w, 0, -0.1],
+    shR: [0.35 * w, 0, 0.1],
+    elL: 0.35,
+    elR: 0.35,
+  }
+}
+
+function storyPose(phase: string, dt: number, t: number): Pose | null {
+  if (phase === "stand_up") return { ...STANDING, head: [0.1, 0, 0] }
+  if (phase === "walk") return walking(STAND, TRIP_SPOT, dt / 3.0, t)
+  if (phase === "falling") {
+    if (dt >= 0.45) return FALLEN
+    // A foot catches: arms fly out, the body pitches over to the side.
+    return {
+      ...STANDING,
+      root: [TRIP_SPOT[0], TRIP_SPOT[1] - 0.15, TRIP_SPOT[2]],
+      rootRot: [-0.4, facing(STAND, DOOR), 0.35],
+      torso: [-0.25, 0, 0],
+      head: [-0.3, 0, 0],
+      shL: [2.0, 0, -0.6],
+      shR: [1.8, 0, 0.7],
+      elL: 0.4,
+      elR: 0.4,
+      hipL: [-0.5, 0, -0.1],
+      hipR: [0.6, 0, 0.05],
+      knL: -0.6,
+      knR: -0.2,
+    }
+  }
+  return null // "fallen": the caller adds breathing to FALLEN
+}
+
 function pose(view: RoomView, t: number): Pose {
   const away: Pose = { ...STANDING, root: [1.6, 0.93, 0.6], opacity: 0 }
   const sway = Math.sin(t * 1.2)
+
+  const st = view.story
+  if (st && st.phase !== "fallen") {
+    const p = storyPose(st.phase, (Date.now() - st.startMs) / 1000, t)
+    if (p) return p
+  }
+  if (view.fallen) {
+    // Lying still, breathing; an arm twitches now and then.
+    const twitch = Math.max(0, Math.sin(t * 0.7)) ** 12
+    return { ...FALLEN, shR: [FALLEN.shR[0] + 0.3 * twitch, 0, FALLEN.shR[2]] }
+  }
 
   if (view.presence === "away") return away
   if (view.action === "drink") {
@@ -284,8 +376,10 @@ export function Person({ view }: { view: RoomView }) {
 
   useFrame((state, dt) => {
     const p = pose(view, state.clock.elapsedTime)
-    const k = 1 - Math.exp(-6 * Math.min(dt, 0.1))
+    // A fall is fast; getting up and everything else eases in.
+    const k = 1 - Math.exp(-(view.fallen ? 11 : 6) * Math.min(dt, 0.1))
     const r = root.current
+    easeVec(r, p.rootRot ?? [0, 0, 0], k)
     r.position.x += (p.root[0] - r.position.x) * k
     r.position.y += (p.root[1] - r.position.y) * k
     r.position.z += (p.root[2] - r.position.z) * k
@@ -334,7 +428,7 @@ export function Person({ view }: { view: RoomView }) {
   })
 
   return (
-    <group ref={root} position={SEAT}>
+    <group ref={root} position={SEAT} rotation-order="YXZ">
       {/* pelvis */}
       <mesh material={mats.pants} castShadow>
         <capsuleGeometry args={[0.13, 0.12, 6, 12]} />
