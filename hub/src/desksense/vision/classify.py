@@ -2,8 +2,8 @@
 
 Geometry assumes a desk webcam looking at the upper body. The main signal is how high the
 shoulders sit in the frame compared with a calibrated seated baseline: standing up lifts them
-by roughly a torso length (often out of the top of the frame). When hips and knees are visible,
-a vertical thigh is extra evidence for standing.
+by roughly a torso length (often out of the top of the frame). A visible, extended leg can
+identify standing when the head and shoulders are cropped out.
 
 The thresholds are provisional: tune them on the (local, uncommitted) evaluation dataset.
 The rule from ADR 0002 / the engine still holds: when in doubt, say UNKNOWN.
@@ -71,10 +71,8 @@ def _classify_person(pose: Pose, cfg: ClassifierConfig) -> Observation:
     shoulders = [k for k in (ls, rs) if _visible(k, cfg)]
 
     if not shoulders:
-        # A body without shoulders in view: standing with head/shoulders above the frame
-        # is the common case, but a hips-only view is too ambiguous to call reliably.
-        if _thigh_vertical(pose, cfg) and not any(_visible(k, cfg) for k in head):
-            return Observation(Presence.STANDING, 0.6, "shoulders out of frame, thighs vertical")
+        if not any(_visible(k, cfg) for k in head) and _extended_leg_visible(pose, cfg):
+            return Observation(Presence.STANDING, 0.6, "shoulders out of frame, leg extended")
         return Observation(Presence.UNKNOWN, 0.0, "shoulders not visible")
 
     width = cfg.seated_scale or _scale(pose, cfg)
@@ -87,8 +85,8 @@ def _classify_person(pose: Pose, cfg: ClassifierConfig) -> Observation:
         conf *= 0.8  # one shoulder: a little less sure
     tag = "" if len(shoulders) == 2 else ", one shoulder"
 
-    if _thigh_vertical(pose, cfg):
-        return Observation(Presence.STANDING, conf, f"thighs vertical (rise {rise:.2f}{tag})")
+    # A seated thigh can look vertical when it points towards a frontal camera.
+    # Preserve the calibrated shoulder estimate when the upper body is visible.
     if rise >= cfg.standing_rise:
         # Confidence grows with the margin past the threshold.
         margin = min((rise - cfg.standing_rise) / cfg.standing_rise, 1.0)
@@ -109,12 +107,21 @@ def _scale(pose: Pose, cfg: ClassifierConfig) -> float | None:
     return None
 
 
-def _thigh_vertical(pose: Pose, cfg: ClassifierConfig) -> bool:
-    """Hip above knee by more than the hip-knee horizontal offset, on either side."""
-    for hip, knee in ((KP.LEFT_HIP, KP.LEFT_KNEE), (KP.RIGHT_HIP, KP.RIGHT_KNEE)):
-        h, k = pose.kp(hip), pose.kp(knee)
-        if _visible(h, cfg) and _visible(k, cfg):
-            dy, dx = k.y - h.y, abs(k.x - h.x)
-            if dy > 0.1 and dy > 2 * dx:
-                return True
+def _extended_leg_visible(pose: Pose, cfg: ClassifierConfig) -> bool:
+    """Require a visible hip, knee and ankle aligned downwards on the same leg."""
+    legs = (
+        (KP.LEFT_HIP, KP.LEFT_KNEE, KP.LEFT_ANKLE),
+        (KP.RIGHT_HIP, KP.RIGHT_KNEE, KP.RIGHT_ANKLE),
+    )
+    for leg in legs:
+        points = [pose.kp(joint) for joint in leg]
+        if not all(_visible(p, cfg) and 0 <= p.x <= 1 and 0 <= p.y <= 1 for p in points):
+            continue
+        hip, knee, ankle = points
+        thigh_drop = knee.y - hip.y
+        shin_drop = ankle.y - knee.y
+        if thigh_drop > max(0.1, 2 * abs(knee.x - hip.x)) and shin_drop > max(
+            0.05, 2 * abs(ankle.x - knee.x)
+        ):
+            return True
     return False

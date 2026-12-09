@@ -41,16 +41,35 @@ def test_raised_shoulders_is_standing() -> None:
     assert classify([STANDING], OK).presence is Presence.STANDING
 
 
-def test_vertical_thighs_is_standing() -> None:
+def test_vertical_thigh_does_not_override_seated_shoulders() -> None:
     p = pose(
         {
             KP.LEFT_SHOULDER: (0.6, 0.5),
             KP.RIGHT_SHOULDER: (0.4, 0.5),
             KP.LEFT_HIP: (0.58, 0.7),
-            KP.LEFT_KNEE: (0.58, 0.95),
+            KP.LEFT_KNEE: (0.58, 0.84),
+            KP.LEFT_ANKLE: (0.58, 0.98),
         }
     )
-    assert classify([p], OK).presence is Presence.STANDING
+    assert classify([p], OK).presence is Presence.SITTING
+
+
+@pytest.mark.parametrize(
+    ("ankle", "expected"),
+    [
+        ((0.58, 0.9), Presence.STANDING),
+        ((0.83, 0.9), Presence.UNKNOWN),
+        ((0.58, 1.1), Presence.UNKNOWN),
+        (None, Presence.UNKNOWN),
+    ],
+)
+def test_cropped_upper_body_needs_a_visible_extended_leg(
+    ankle: tuple[float, float] | None, expected: Presence
+) -> None:
+    joints = {KP.LEFT_HIP: (0.58, 0.5), KP.LEFT_KNEE: (0.58, 0.7)}
+    if ankle is not None:
+        joints[KP.LEFT_ANKLE] = ankle
+    assert classify([pose(joints)], OK).presence is expected
 
 
 def test_empty_frame_is_away() -> None:

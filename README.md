@@ -147,7 +147,7 @@ make fw-build      # build firmware ESP32
 - [x] ADR chọn model: MoveNet Lightning int8 trên LiteRT ([ADR 0008](docs/adr/0008-movenet-litert-pose-and-debug-view.md)); trên Pi 4 ~35 ms/khung, 1 fps
 - [x] Capture adapter (OpenCV/V4L2) 640×480 @ 1 fps, tự mở lại khi rút/cắm camera
 - [x] Khung pipeline `FrameSource → PoseEstimator → classify → PresenceFilter` (`hub/src/desksense/vision/`), keypoints COCO-17
-- [ ] Phân loại `sitting / standing / away` từ keypoints — đã có heuristic (vai so với đường ngồi chuẩn, đùi thẳng đứng), **ngưỡng tạm**, cần hiệu chỉnh trên dữ liệu thật (tỉ lệ hông-gối, vị trí vai so với bàn…) + confidence
+- [ ] Phân loại `sitting / standing / away` từ keypoints. So độ cao vai với đường ngồi chuẩn. Khi đầu và vai khuất, xét chuỗi hông–gối–cổ chân. Đã đo ngồi và đứng trên [HuMoLs](notebooks/01-humols-presence.ipynb), cần kiểm chứng ở góc đặt camera của DeskSense.
 - [x] Trả về `unknown` khi: confidence thấp, quá tối, camera bị che/mất, nhiều người trong khung hình
 - [x] Presence state machine: hysteresis/debounce (vd. cần N giây ổn định mới đổi trạng thái), tính `seated_minutes`
 - [ ] Đứng dậy ≥ X phút / rời bàn ⇒ reset bộ đếm ngồi
