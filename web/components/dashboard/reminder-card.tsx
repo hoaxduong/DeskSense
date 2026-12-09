@@ -3,8 +3,8 @@
 import { useState } from "react"
 import {
   AirVent,
-  BellRing,
   Check,
+  CircleCheck,
   Clock,
   Footprints,
   GlassWater,
@@ -39,20 +39,33 @@ const ACTIONS: { action: UserResponse; icon: LucideIcon; variant: "default" | "o
     { action: "dismiss", icon: X, variant: "ghost" },
   ]
 
-export function ReminderCard({ reminder }: { reminder: Reminder | null | undefined }) {
+export function ReminderCard({
+  reminder,
+  advanced,
+  calmTitle,
+  calmMessage,
+}: {
+  reminder: Reminder | null | undefined
+  advanced: boolean
+  /** Shown when there is nothing to do right now. */
+  calmTitle: string
+  calmMessage: string
+}) {
   const [pending, setPending] = useState<UserResponse | null>(null)
 
   if (!reminder) {
     return (
-      <Card className="border-dashed">
+      <Card className="border-emerald-500/30 bg-emerald-500/5">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <BellRing className="size-4 text-muted-foreground" />
-            Không có lời nhắc
-          </CardTitle>
-          <CardDescription>
-            Mọi thứ ổn. Lời nhắc sẽ hiện ở đây kèm lý do và ba lựa chọn khi cần.
-          </CardDescription>
+          <div className="flex items-center gap-4">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
+              <CircleCheck className="size-6" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <CardTitle className="text-xl">{calmTitle}</CardTitle>
+              <CardDescription className="text-base">{calmMessage}</CardDescription>
+            </div>
+          </div>
         </CardHeader>
       </Card>
     )
@@ -98,15 +111,16 @@ export function ReminderCard({ reminder }: { reminder: Reminder | null | undefin
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-xl">{KIND_LABEL[reminder.kind]}</CardTitle>
-              <Badge variant={reminder.priority >= 3 ? "destructive" : "secondary"}>
-                Ưu tiên {PRIORITY_LABEL[reminder.priority]}
-              </Badge>
+              {advanced && (
+                <Badge variant={reminder.priority >= 3 ? "destructive" : "secondary"}>
+                  Ưu tiên {PRIORITY_LABEL[reminder.priority]}
+                </Badge>
+              )}
             </div>
             <CardDescription className="text-base text-foreground/80">
-              <span className="font-medium text-foreground">Lý do: </span>
               {reminder.reason}
             </CardDescription>
-            <p className="text-xs text-muted-foreground">Từ {fmtTime(reminder.created_at)}</p>
+            <p className="text-xs text-muted-foreground">Nhắc lúc {fmtTime(reminder.created_at)}</p>
           </div>
         </div>
       </CardHeader>

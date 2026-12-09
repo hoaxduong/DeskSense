@@ -64,6 +64,7 @@ export function fmtMinutes(minutes: number | null | undefined): string {
   if (minutes == null) return "—"
   const m = Math.floor(minutes)
   if (m < 60) return `${m} phút`
+  if (m >= 1440) return `${Math.floor(m / 1440)} ngày`
   return `${Math.floor(m / 60)} giờ ${m % 60} phút`
 }
 
@@ -106,4 +107,42 @@ export const LEVEL_DOT: Record<Level, string> = {
   fair: "bg-amber-500",
   poor: "bg-red-500",
   unknown: "bg-muted-foreground/40",
+}
+
+/** Text colour matching LEVEL_DOT, for a status word. */
+export const LEVEL_TEXT: Record<Level, string> = {
+  good: "text-emerald-700 dark:text-emerald-400",
+  fair: "text-amber-700 dark:text-amber-400",
+  poor: "text-red-700 dark:text-red-400",
+  unknown: "text-muted-foreground",
+}
+
+/** Plain-language status per metric, for people who don't know what ppm or lux mean. */
+export const CO2_TEXT: Record<Level, string> = {
+  good: "Thoáng",
+  fair: "Hơi bí",
+  poor: "Bí, nên mở cửa",
+  unknown: "Chưa có số đo",
+}
+
+export const PM25_TEXT: Record<Level, string> = {
+  good: "Sạch",
+  fair: "Có chút bụi",
+  poor: "Nhiều bụi",
+  unknown: "Chưa có số đo",
+}
+
+export const LUX_TEXT: Record<Level, string> = {
+  good: "Đủ sáng",
+  fair: "Hơi tối",
+  poor: "Quá tối",
+  unknown: "Chưa có số đo",
+}
+
+export function greeting(date = new Date()): string {
+  const h = date.getHours()
+  if (h < 11) return "Chào buổi sáng"
+  if (h < 13) return "Chào buổi trưa"
+  if (h < 18) return "Chào buổi chiều"
+  return "Chào buổi tối"
 }

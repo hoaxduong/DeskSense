@@ -1,6 +1,14 @@
 "use client"
 
-import { Armchair, CircleHelp, DoorOpen, type LucideIcon, PersonStanding } from "lucide-react"
+import {
+  Armchair,
+  CircleHelp,
+  DoorOpen,
+  GlassWater,
+  type LucideIcon,
+  PersonStanding,
+  Timer,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -9,6 +17,7 @@ import { Separator } from "@/components/ui/separator"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { api, type Presence, type State } from "@/lib/api"
 import { fmtMinutes, fmtTime, PRESENCE_LABEL, PRESENCE_SHORT } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
 const PRESENCE_ICON: Record<Presence, LucideIcon> = {
   sitting: Armchair,
@@ -24,16 +33,65 @@ function Progress({ value, max }: { value: number; max: number }) {
   return (
     <div className="h-2 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
       <div
-        className={pct >= 100 ? "h-full bg-amber-500" : "h-full bg-primary"}
+        className={cn("h-full transition-all", pct >= 100 ? "bg-amber-500" : "bg-emerald-500")}
         style={{ width: `${pct}%` }}
       />
     </div>
   )
 }
 
-export function PresenceCard({ state }: { state: State }) {
-  const { presence, thresholds } = state
+/** One habit (sitting, drinking): a sentence a person can act on, plus a bar. */
+function Habit({
+  icon: Icon,
+  title,
+  status,
+  next,
+  value,
+  max,
+  detail,
+}: {
+  icon: LucideIcon
+  title: string
+  status: string
+  next?: string
+  value: number
+  max: number
+  detail?: string
+}) {
+  const due = value >= max
+  return (
+    <div className="space-y-2">
+      <div className="flex items-start gap-3">
+        <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm text-muted-foreground">{title}</div>
+          <div className="font-medium">{status}</div>
+          {next && (
+            <div
+              className={cn(
+                "text-sm",
+                due ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground",
+              )}
+            >
+              {next}
+            </div>
+          )}
+        </div>
+        {detail && <span className="text-xs tabular-nums text-muted-foreground">{detail}</span>}
+      </div>
+      <Progress value={value} max={max} />
+    </div>
+  )
+}
+
+export function PresenceCard({ state, advanced }: { state: State; advanced: boolean }) {
+  const { presence, thresholds: th } = state
   const Icon = PRESENCE_ICON[presence.state]
+
+  const seated = presence.seated_minutes
+  const seatLeft = Math.ceil(th.max_seated_minutes - seated)
+  const hydrated = presence.minutes_since_hydrate
+  const drinkLeft = hydrated == null ? null : Math.ceil(th.hydrate_every_minutes - hydrated)
 
   async function setPresence(value: string) {
     if (!value) return
@@ -47,49 +105,63 @@ export function PresenceCard({ state }: { state: State }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-sm font-medium text-muted-foreground">Trạng thái</CardTitle>
+        <CardTitle className="text-base">Bạn</CardTitle>
         <CardAction>
-          <Badge variant="outline">{presence.source === "manual" ? "Thủ công" : "Camera"}</Badge>
+          <div className="flex items-center gap-2">
+            {advanced && (
+              <Badge variant="outline">{presence.source === "manual" ? "Thủ công" : "Camera"}</Badge>
+            )}
+            <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Icon className="size-4" />
+              {PRESENCE_LABEL[presence.state]}
+              {advanced && <span>· từ {fmtTime(presence.since)}</span>}
+            </div>
+          </div>
         </CardAction>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center gap-3">
-          <Icon className="size-8" />
-          <div>
-            <div className="text-2xl font-semibold">{PRESENCE_LABEL[presence.state]}</div>
-            <div className="text-xs text-muted-foreground">từ {fmtTime(presence.since)}</div>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-sm">
-            <span>Ngồi liên tục</span>
-            <span className="tabular-nums text-muted-foreground">
-              {fmtMinutes(presence.seated_minutes)} / {thresholds.max_seated_minutes} phút
-            </span>
-          </div>
-          <Progress value={presence.seated_minutes} max={thresholds.max_seated_minutes} />
-        </div>
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-sm">
-            <span>Từ lần uống nước</span>
-            <span className="tabular-nums text-muted-foreground">
-              {fmtMinutes(presence.minutes_since_hydrate)} / {thresholds.hydrate_every_minutes} phút
-            </span>
-          </div>
-          <Progress
-            value={presence.minutes_since_hydrate ?? 0}
-            max={thresholds.hydrate_every_minutes}
-          />
-        </div>
+      <CardContent className="space-y-5">
+        <Habit
+          icon={Timer}
+          title="Ngồi liên tục"
+          status={
+            seated >= 1
+              ? fmtMinutes(seated)
+              : presence.state === "sitting"
+                ? "Vừa ngồi xuống"
+                : "Đang không ngồi"
+          }
+          next={
+            presence.state !== "sitting"
+              ? undefined
+              : seatLeft > 0
+                ? `Nên đứng dậy sau ${fmtMinutes(seatLeft)} nữa`
+                : "Đã đến lúc đứng dậy đi lại"
+          }
+          value={seated}
+          max={th.max_seated_minutes}
+          detail={advanced ? `/ ${th.max_seated_minutes} phút` : undefined}
+        />
+        <Habit
+          icon={GlassWater}
+          title="Lần uống nước gần nhất"
+          status={hydrated == null ? "Chưa ghi nhận" : `${fmtMinutes(hydrated)} trước`}
+          next={
+            drinkLeft == null
+              ? undefined
+              : drinkLeft > 0
+                ? `Uống tiếp sau ${fmtMinutes(drinkLeft)} nữa`
+                : "Đã đến lúc uống nước"
+          }
+          value={hydrated ?? 0}
+          max={th.hydrate_every_minutes}
+          detail={advanced ? `/ ${th.hydrate_every_minutes} phút` : undefined}
+        />
 
         {presence.source === "manual" && (
           <>
             <Separator />
             <div className="space-y-2">
-              <p className="text-xs text-muted-foreground">
-                Chưa có nhận diện camera: chọn trạng thái thủ công.
-              </p>
+              <p className="text-sm text-muted-foreground">Bạn đang làm gì? Chọn để cập nhật:</p>
               <ToggleGroup
                 type="single"
                 variant="outline"
@@ -105,7 +177,7 @@ export function PresenceCard({ state }: { state: State }) {
                       key={p}
                       value={p}
                       aria-label={PRESENCE_LABEL[p]}
-                      className="h-auto flex-col gap-1 px-1 py-1.5 text-xs"
+                      className="h-auto flex-col gap-1 px-1 py-2 text-xs"
                     >
                       <ItemIcon />
                       {PRESENCE_SHORT[p]}
