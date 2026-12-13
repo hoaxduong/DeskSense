@@ -1,0 +1,101 @@
+.room-bubble {
+  transform: translate3d(var(--anchor-x), var(--anchor-y), 0);
+}
+
+/* Let the readings determine the header height, including when a value wraps. */
+@media (orientation: landscape) and (min-width: 64rem) and (max-width: 85rem) {
+  .room {
+    display: grid;
+    grid-template:
+      "header header" auto
+      "panel scene" minmax(0, 1fr)
+      "panel footer" auto / 20rem minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 1rem;
+  }
+
+  .room-header {
+    grid-area: header;
+    position: static;
+    align-items: center;
+    padding: 0;
+  }
+
+  .room-stats {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr 1.1fr 1.1fr;
+    flex: 1 0 40rem;
+  }
+
+  .room-stats > div {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.125rem 0.375rem;
+    border-radius: 0.875rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    padding: 0.5rem 0.625rem;
+  }
+
+  .room-stats > div > span:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .room-scene {
+    position: relative;
+    grid-area: scene;
+    container-type: size;
+    min-width: 0;
+    min-height: 0;
+    border-radius: 1rem;
+    overflow: hidden;
+  }
+
+  /* Keep every action reachable even when the camera is zoomed in. */
+  .room-bubble {
+    transform: translate3d(
+      clamp(9.5rem, var(--anchor-x), 100cqw - 9.5rem),
+      clamp(100% + 0.5rem, var(--anchor-y), 100cqh - 1rem),
+      0
+    );
+  }
+
+  .room-panel {
+    grid-area: panel;
+    position: static;
+    min-height: 0;
+    width: auto;
+  }
+
+  .room-panel button,
+  .room-header a {
+    min-height: 2.75rem;
+    touch-action: manipulation;
+  }
+
+  .room-panel button {
+    flex-shrink: 0;
+  }
+
+  .room-alert {
+    grid-area: scene;
+    inset: 0.75rem 0.75rem auto auto;
+  }
+
+  /* Leave the alert and its cancellation button above the simulated phone. */
+  .room-alert .relative-phone-frame {
+    max-height: calc(100dvh - 22rem);
+  }
+
+  .room-footer {
+    grid-area: footer;
+    position: relative;
+    padding: 0;
+    text-align: center;
+  }
+
+  .room-footer > div {
+    position: absolute;
+    bottom: calc(100% + 1.5rem);
+  }
+}

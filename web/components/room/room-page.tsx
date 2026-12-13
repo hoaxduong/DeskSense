@@ -419,8 +419,8 @@ export function RoomPage() {
   }
 
   return (
-    <main className="relative h-dvh w-full overflow-hidden bg-[#f3f4f6] text-zinc-900">
-      <div className="absolute inset-0">
+    <main className="room relative h-dvh w-full overflow-hidden bg-[#f3f4f6] text-zinc-900">
+      <div className="room-scene absolute inset-0">
         {mounted && view && (
           <Suspense fallback={null}>
             <RoomScene
@@ -434,7 +434,7 @@ export function RoomPage() {
         {/* Positioned every frame by the scene (BubbleAnchor). */}
         <div
           ref={bubbleRef}
-          className="pointer-events-none absolute top-0 left-0 z-20"
+          className="room-bubble pointer-events-none absolute top-0 left-0 z-20"
           style={{ visibility: "hidden" }}
         >
           {view?.reminder && (
@@ -451,7 +451,7 @@ export function RoomPage() {
       </div>
 
       {/* top bar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-3 p-4 md:p-6">
+      <div className="room-header pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-3 p-4 md:p-6">
         <div className="pointer-events-auto flex items-center gap-3">
           <Button variant="outline" size="sm" asChild className="bg-white/80 backdrop-blur">
             <a href="/">
@@ -471,7 +471,7 @@ export function RoomPage() {
           </div>
         </div>
         {view && (
-          <div className="pointer-events-auto flex flex-wrap justify-end gap-2">
+          <div className="room-stats pointer-events-auto flex flex-wrap justify-end gap-2">
             <Stat
               icon={Wind}
               label="Không khí"
@@ -502,7 +502,7 @@ export function RoomPage() {
 
       {/* Left: WiFi sensing chart + simulation controls, collapsible (bottom sheet on phones) */}
       {view && (
-        <aside className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-28 md:bottom-10 md:left-6 md:max-h-none md:w-80">
+        <aside className="room-panel pointer-events-none absolute inset-x-3 bottom-3 z-10 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-28 md:bottom-10 md:left-6 md:max-h-none md:w-80">
           <Glass className="pointer-events-auto flex max-h-full min-h-0 flex-col overflow-hidden">
             {state?.wifi && (
               <div className="border-b border-zinc-200/70 px-3.5 py-3">
@@ -539,7 +539,7 @@ export function RoomPage() {
 
       {/* Right: the fall alert and the relative's phone */}
       {state?.fall && (
-        <div className="pointer-events-none absolute top-28 right-4 z-30 flex w-80 max-w-[calc(100%-2rem)] flex-col items-end gap-3 md:right-6">
+        <div className="room-alert pointer-events-none absolute top-28 right-4 z-30 flex w-80 max-w-[calc(100%-2rem)] flex-col items-end gap-3 md:right-6">
           <FallAlertCard fall={state.fall} now={hubNow} className="pointer-events-auto w-full" />
           {showsPhone(state.fall) && (
             <div className="pointer-events-auto">
@@ -555,7 +555,7 @@ export function RoomPage() {
 
       {/* Bottom centre: latest random event and credits */}
       {view && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden flex-col items-center gap-2 p-4 md:flex md:p-6">
+        <div className="room-footer pointer-events-none absolute inset-x-0 bottom-0 hidden flex-col items-center gap-2 p-4 md:flex md:p-6">
           {view.sim && <EventBanner event={state?.demo_event ?? null} now={now} />}
           <p className="pointer-events-auto text-[11px] text-zinc-500">
             Kéo để xoay · cuộn để phóng to

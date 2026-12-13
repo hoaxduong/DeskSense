@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 
 import { RoomPage } from "@/components/room/room-page"
+import "./room.css"
 
 export const metadata: Metadata = { title: "Phòng 3D · DeskSense" }
 

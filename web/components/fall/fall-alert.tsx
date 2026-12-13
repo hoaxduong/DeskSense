@@ -301,7 +301,7 @@ export function RelativePhone({ fall, contacts }: { fall: FallAlert; contacts: s
       )}
     >
       {/* the hand-held phone: frame, side buttons, screen */}
-      <div className="relative h-[min(36rem,calc(100dvh-7rem))] w-[17.5rem] rounded-[3rem] bg-gradient-to-b from-zinc-700 via-zinc-900 to-zinc-800 p-[0.6rem] shadow-[0_30px_80px_-15px_rgba(0,0,0,0.6)] ring-1 ring-zinc-500/60">
+      <div className="relative-phone-frame relative h-[min(36rem,calc(100dvh-7rem))] w-[17.5rem] rounded-[3rem] bg-gradient-to-b from-zinc-700 via-zinc-900 to-zinc-800 p-[0.6rem] shadow-[0_30px_80px_-15px_rgba(0,0,0,0.6)] ring-1 ring-zinc-500/60">
         <span className="absolute top-28 -left-[3px] h-7 w-[3px] rounded-l bg-zinc-600" />
         <span className="absolute top-40 -left-[3px] h-12 w-[3px] rounded-l bg-zinc-600" />
         <span className="absolute top-56 -left-[3px] h-12 w-[3px] rounded-l bg-zinc-600" />

@@ -345,7 +345,8 @@ function BubbleAnchor({
     v.project(camera)
     const x = ((v.x + 1) / 2) * size.width
     const y = ((1 - v.y) / 2) * size.height
-    el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`
+    el.style.setProperty("--anchor-x", `${x.toFixed(1)}px`)
+    el.style.setProperty("--anchor-y", `${y.toFixed(1)}px`)
     el.style.visibility = v.z < 1 ? "visible" : "hidden"
   })
   return null
